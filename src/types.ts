@@ -19,7 +19,10 @@ export interface Mistake {
 export interface Analysis {
   id: string; win: number[]; mistakes: Mistake[];
   moves: Record<Phase, number>; loss: Record<Phase, number>;
+  /** Jugades pròpies bones i difícils. Sense definir: encara no s'han buscat. */
+  good?: Good[];
 }
+export interface Good { ply: number; gap: number }
 export interface Card {
   id: string; gameId: string; ply: number; fen: string; prev?: string; color: Color; kind: Kind; phase: Phase;
   played: string; solutions: string[]; line: string[]; text: string; box: number; due: string; seen: number;

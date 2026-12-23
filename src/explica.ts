@@ -4,20 +4,20 @@ import type { Line, Mistake } from './types.ts';
 
 /** Explicació per a persones. Cada frase surt d'una comprovació al tauler o d'una variant del motor. */
 export interface Detail { lead: string; bad: string[]; good: string[]; tip: string }
-const VAL: Record<PieceSymbol, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+export const VAL: Record<PieceSymbol, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const NAME: Record<PieceSymbol, string> = { p: 'el peó', n: 'el cavall', b: "l'alfil", r: 'la torre', q: 'la dama', k: 'el rei' };
 const fem = (p: PieceSymbol) => p === 'r' || p === 'q';
 const foe = (c: Color): Color => (c === 'w' ? 'b' : 'w');
-const pts = (n: number) => (n === 1 ? '1 punt' : `${n} punts`);
+export const pts = (n: number) => (n === 1 ? '1 punt' : `${n} punts`);
 const de = (s: string) => (/^[aeiou]/.test(s) ? `d'${s}` : `de ${s}`);
 /** Les dues raons de més pes; defensar o desenvolupar només es diu si no n'hi ha de més directes. */
-const top = (x: { k: string; t: string }[]) => { const main = x.filter(f => !/^(def|dev|file|king)/.test(f.k)); return [...main, ...x.filter(f => !main.includes(f))].slice(0, 2).map(f => f.t); };
-const and = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} i ${x.at(-1)}`);
+export const top = (x: { k: string; t: string }[]) => { const main = x.filter(f => !/^(def|dev|file|king)/.test(f.k)); return [...main, ...x.filter(f => !main.includes(f))].slice(0, 2).map(f => f.t); };
+export const and = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} i ${x.at(-1)}`);
 /** Uneix raons senceres. */
-const also = (x: string[]) => x.map((t, i) => (i ? (x[i - 1].includes(', que') ? ', i a més ' : ' i, a més, ') : '') + t).join('');
+export const also = (x: string[]) => x.map((t, i) => (i ? (x[i - 1].includes(', que') ? ', i a més ' : ' i, a més, ') : '') + t).join('');
 interface Pc { square: Square; type: PieceSymbol; color: Color }
-const pieces = (c: Chess) => c.board().flat().filter((p): p is Pc => !!p);
-const at = (p: { type: PieceSymbol; square: Square }) => `${NAME[p.type]} de ${p.square}`;
+export const pieces = (c: Chess) => c.board().flat().filter((p): p is Pc => !!p);
+export const at = (p: { type: PieceSymbol; square: Square }) => `${NAME[p.type]} de ${p.square}`;
 const file = (s: string) => s.charCodeAt(0) - 97, rank = (s: string) => +s[1];
 
 /** Atacada sense defensa, o atacada per una peça de menys valor. */
@@ -39,7 +39,7 @@ export function achieves(m: Move): { k: string; t: string }[] {
   const a = new Chess(m.before), b = new Chess(m.after), me = m.color, o: { k: string; t: string }[] = [], add = (k: string, t: string) => o.push({ k, t });
   if (b.isCheckmate()) return [{ k: 'mat', t: 'fa mat' }];
   const self: Pc = { ...b.get(m.to)!, square: m.to }, safe = !loose(b, self);
-  if (m.captured) { const free = !m.isEnPassant() && !a.attackers(m.to, foe(me)).length; add('cap' + m.to, `captura ${NAME[m.captured]} de ${m.to}${free ? `, que estava sense defensar` : ''}`); }
+  if (m.captured) { const free = !m.isEnPassant() && !a.attackers(m.to, foe(me)).length; add('cap' + m.to, m.isEnPassant() ? `captura al pas el peó de ${m.to[0]}${m.from[1]}` : `captura ${NAME[m.captured]} de ${m.to}${free ? `, que estava sense defensar` : ''}`); }
   if (m.promotion) add('prom', `corona ${m.promotion === 'q' ? 'una dama' : 'una peça'}`);
   if (m.isKingsideCastle() || m.isQueensideCastle()) add('castle', 'enroca, posa el rei més segur i activa la torre');
   if (b.isCheck()) add('check', 'fa escac');

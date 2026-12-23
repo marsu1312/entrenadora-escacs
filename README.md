@@ -12,6 +12,8 @@ App web en català que analitza les teves partides acabades de Chess.com amb Sto
 
 Els problemes surten de la base pública de Lichess (CC0), a través de la [mostra de mcognetta](https://github.com/mcognetta/lichess-combined-puzzle-game-db).
 
+A les partides analitzades, `src/comenta.ts` destaca les jugades bones i els errors del rival, i explica qualsevol jugada a petició.
+
 **Límits:** els noms de les obertures són en anglès, com a Chess.com. Les explicacions surten de les variants del motor i del recompte de material.
 
 Llicència GPL-3.0, la mateixa de Stockfish i Chessground.

@@ -2,12 +2,13 @@ import '@fontsource-variable/familjen-grotesk';
 import 'chessground/assets/chessground.base.css';
 import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
-import { Chess, type Square } from 'chess.js';
+import { Chess, type Move, type Square } from 'chess.js';
 import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
 import { analyse, catalan, dayStr, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
 import { DB, STORES } from './db.ts';
+import { comment, goodMoves, rivalErrors, type Comment } from './comenta.ts';
 import { detail, lines, threats } from './explica.ts';
 import { sync } from './api.ts';
 import { accepts, extend, positionAt, solutionsAt } from './combinacio.ts';
@@ -142,7 +143,7 @@ export function board(el: HTMLElement, fen: string, o: { side: Game['color']; la
 }
 
 /* ---------- Explicació d'un error ---------- */
-const V = { m: null as Mistake | null, which: 'good' as 'bad' | 'good', i: 0, side: 'white' as Game['color'] };
+const V = { l: { bad: [], good: [] } as { bad: Move[]; good: Move[] }, ply: 0, which: 'good' as 'bad' | 'good', i: 0, side: 'white' as Game['color'] };
 let vcg: Api | null = null; const known = new Map<string, { bad?: string; good?: string }>();
 export function panel(m: Mistake, game: string) {
   const d = detail(m), P = esc(catalan(sanOf(m.fen, m.played))), G = esc(catalan(sanOf(m.fen, m.best))), ul = (x: string[]) => x.map(t => `<li>${esc(t)}</li>`).join('');
@@ -152,7 +153,7 @@ export function panel(m: Mistake, game: string) {
 }
 /** Les amenaces es calculen en obrir l'error; la resta de l'explicació surt a l'instant. */
 export async function wire(m: Mistake, side: Game['color']) {
-  vcg?.destroy(); vcg = null; V.m = m; V.side = side; const none = () => { const u = document.querySelector('.why'); if (u && !u.querySelector('li:not([hidden])')) u.previousElementSibling!.remove(); };
+  vcg?.destroy(); vcg = null; V.l = lines(m); V.ply = m.ply; V.side = side; const none = () => { const u = document.querySelector('.why'); if (u && !u.querySelector('li:not([hidden])')) u.previousElementSibling!.remove(); };
   const k = m.fen + m.played, box = $('#tbad');
   try { if (!known.has(k)) known.set(k, await threats(m, (await getEngine()).urgent)); } catch { none(); return; }
   if (!box.isConnected) return; const t = known.get(k)!;
@@ -160,13 +161,40 @@ export async function wire(m: Mistake, side: Game['color']) {
   none();
 }
 function drawVar() {
-  const l = lines(V.m!)[V.which]; V.i = Math.max(0, Math.min(l.length - 1, V.i)); const x = l[V.i], n = V.m!.ply;
+  const l = V.l[V.which]; V.i = Math.max(0, Math.min(l.length - 1, V.i)); const x = l[V.i], n = V.ply;
   document.querySelectorAll<HTMLElement>('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === V.which)));
   if (!document.querySelector('#vb')) $('#var').innerHTML = '<div class="board mini" id="vb"><div></div></div><div class="row" style="justify-content:center"><button class="alt" data-vs="-1" aria-label="Enrere en la variant">←</button><button class="alt" data-vs="1" aria-label="Endavant en la variant">→</button></div><p id="vm" class="small" aria-live="polite"></p>';
   $<HTMLButtonElement>('[data-vs="-1"]').disabled = V.i === 0; $<HTMLButtonElement>('[data-vs="1"]').disabled = V.i === l.length - 1;
   $('#vm').innerHTML = l.map((y, i) => { const p = n + i, no = !(p % 2) ? `${(p >> 1) + 1}. ` : i ? '' : `${(p >> 1) + 1}… `, s = no + esc(catalan(y.san)); return i === V.i ? `<b>${s}</b>` : s; }).join(' ');
   const o = { fen: x.after, orientation: V.side, lastMove: [x.from, x.to] as Key[], check: /[+#]/.test(x.san), turnColor: x.color === 'w' ? 'black' as const : 'white' as const };
   if (vcg) vcg.set(o); else vcg = Chessground($('#vb').firstElementChild as HTMLElement, { ...o, viewOnly: true, coordinates: true, drawable: { enabled: false } });
+}
+
+/* ---------- Comentari de qualsevol jugada ---------- */
+const comments = new Map<string, Comment>(); let asked = '';
+function commentHtml(c: Comment) {
+  const P = esc(catalan(c.played[0].san)), G = c.better.length ? esc(catalan(c.better[0].san)) : '';
+  return `<p>${esc(c.lead)}</p><ul class="why">${c.facts.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${c.next.length ? `<h4>${c.nextTitle}</h4><ul class="why">${c.next.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+  <h4>Mira-ho al tauler</h4><div class="row tabs"><button data-v="bad" aria-pressed="false">Després de ${P}</button>${G ? `<button data-v="good" aria-pressed="false">Amb ${G}</button>` : ''}</div><div id="var"></div>`;
+}
+async function loadComment(g: Game, h: Move[], ply: number) {
+  const k = `${g.id}:${ply}`, box = $('#com'), mine = h[ply].color === (g.color === 'white' ? 'w' : 'b');
+  try {
+    if (!comments.has(k)) { box.innerHTML = '<p>Ho miro…</p>'; comments.set(k, await comment(h[ply], h[ply - 1], h[ply + 1], mine, (await getEngine()).urgent)); }
+    if (!box.isConnected) return; const c = comments.get(k)!; box.innerHTML = commentHtml(c); vcg?.destroy(); vcg = null; Object.assign(V, { l: { bad: c.played, good: c.better }, ply, side: g.color });
+  } catch { if (box.isConnected) box.innerHTML = '<p>El motor no ha respost. Torna-ho a provar.</p>'; }
+}
+/** Busca les jugades bones quan s'obre la partida, darrere de tot el que la persona demani. */
+const looking = new Set<string>();
+async function findGood(g: Game, h: Move[]) {
+  const a = S.an.get(g.id)!, e = epoch; if (a.good || looking.has(g.id)) return; looking.add(g.id);
+  try { const good = await goodMoves(h, a.win, g.color === 'white', (await getEngine()).evaluate, () => e === epoch && S.view === 'partida' && S.gameId === g.id); if (good && e === epoch) { a.good = good; await S.db!.put('analyses', [[g.id, a]]); if (S.view === 'partida' && S.gameId === g.id) goodChips(g, h); } } catch { const b = document.querySelector('#good'); if (b) b.innerHTML = ''; }
+  looking.delete(g.id);
+}
+const chip = (h: Move[], ply: number, extra = '') => `<button data-ply="${ply}" aria-pressed="${ply === S.at}">${(ply >> 1) + 1}${ply % 2 ? '…' : '.'} ${esc(catalan(h[ply].san))}${extra}</button>`;
+function goodChips(g: Game, h: Move[]) {
+  const b = document.querySelector('#good'), x = S.an.get(g.id)?.good; if (!b) return;
+  b.innerHTML = `<h3>Les teves jugades bones</h3>${!x ? '<p class="mut small">Les estic buscant…</p>' : x.length ? `<div class="moments">${x.map(m => chip(h, m.ply)).join('')}</div>` : '<p class="mut small">En aquesta partida no n’hi ha cap que fos l’única bona i difícil de veure.</p>'}`;
 }
 
 /* ---------- Pantalles ---------- */
@@ -295,13 +323,16 @@ function partida() {
     S.plan!.reviewed = true; const k = 'entrenadora-repassades:' + S.user; store.set(k, JSON.stringify([...JSON.parse(store.get(k) ?? '[]'), g.id].slice(-300))); planCheck();
   }
   const w = a ? a.win[Math.min(S.at, a.win.length - 1)] : 50, me = Math.round(g.color === 'white' ? w : 100 - w), num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`, last = key.length > 0 && m === key.at(-1), nx = key.find(x => x.ply > S.at);
+  const rv = a ? rivalErrors(a.win, g.color === 'white') : [], re = rv.find(x => x.ply === S.at), gd = a?.good?.find(x => x.ply === S.at), auto = !m && (re || gd), show = !m && S.at < h.length && (auto || asked === `${g.id}:${S.at}`);
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div><div class="row" style="justify-content:center"><button class="alt" data-s="-1" ${S.at ? '' : 'disabled'} aria-label="Jugada anterior">←</button><span class="num">${S.at < h.length ? `${num(S.at)} ${esc(catalan(h[S.at].san))}` : 'Final'}</span><button class="alt" data-s="1" ${S.at < h.length ? '' : 'disabled'} aria-label="Jugada següent">→</button></div></div>
   <div class="stackv"><div><h1 style="font-size:calc(32px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(g.opening)} · ${date(g.endTime)}</p></div>
   ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p><div class="bar"><i style="width:${me}%"></i></div></div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
-  ${m ? `<div class="say"><h3 class="${m.sev === 'greu' ? 'bad' : ''}">${{ greu: 'Error greu', error: 'Error', imprecisio: 'Imprecisió' }[m.sev]}: ${num(m.ply)} ${esc(catalan(h[m.ply].san))}</h3>${panel(m, g.id)}<p class="mut small">${m.spent !== undefined ? `Hi vas pensar ${Math.round(m.spent)} s. ` : ''}Fletxa vermella: la teva jugada. Verda: la millor.</p></div>` : ''}
+  ${m ? `<div class="say"><h3 class="${m.sev === 'greu' ? 'bad' : ''}">${{ greu: 'Error greu', error: 'Error', imprecisio: 'Imprecisió' }[m.sev]}: ${num(m.ply)} ${esc(catalan(h[m.ply].san))}</h3>${panel(m, g.id)}<p class="mut small">${m.spent !== undefined ? `Hi vas pensar ${Math.round(m.spent)} s. ` : ''}Fletxa vermella: la teva jugada. Verda: la millor.</p></div>` : S.at >= h.length ? '' : show ? `<div class="say"><h3 class="${gd ? 'good' : ''}">${gd ? 'Jugada bona' : re ? 'Error del rival' : h[S.at].color === (g.color === 'white' ? 'w' : 'b') ? 'La teva jugada' : 'Jugada del rival'}: ${num(S.at)} ${esc(catalan(h[S.at].san))}</h3><div id="com" class="stackv" style="gap:8px" aria-live="polite"></div></div>` : '<div><button class="alt" data-a="explain">Explica aquesta jugada</button></div>'}
   ${key.length ? `<h3>Moments clau</h3><div class="moments">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
-  <div class="row">${nx ? `<button data-ply="${nx.ply}">Moment següent</button>` : last && S.plan!.review === g.id ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div></div></div>`;
-  board($('#b'), fen, { side: g.color, last: h[S.at - 1]?.lan, arrows: m ? [[m.played, 'red'], [m.best, 'green']] : [] }); if (m) wire(m, g.color);
+  ${rv.length ? `<h3>Errors del rival</h3><div class="moments">${rv.map(x => chip(h, x.ply, x.used === null ? '' : x.used ? ' · aprofitat' : ' · escapat')).join('')}</div>` : ''}${a ? '<div id="good" class="stackv"></div>' : ''}
+  <div class="row">${nx && !(S.plan?.review === g.id && S.plan.reviewed) ? `<button data-ply="${nx.ply}">Moment següent</button>` : S.plan?.review === g.id && (last || S.plan.reviewed) ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div></div></div>`;
+  board($('#b'), fen, { side: g.color, last: h[S.at - 1]?.lan, arrows: m ? [[m.played, 'red'], [m.best, 'green']] : show ? [[h[S.at].lan, gd ? 'green' : 'blue']] : [] }); if (m) wire(m, g.color); else if (show) loadComment(g, h, S.at);
+  if (a) { goodChips(g, h); findGood(g, h); }
 }
 function diagnostic() {
   if (!S.an.size) return empty();
@@ -373,6 +404,7 @@ export const ACT: Record<string, () => void> = {
   next: () => { const s = S.sess!; Object.assign(s, { i: s.i + 1, failed: false, solved: false, note: '', hint: false, showed: false, step: 0, alt: undefined, wait: false }); render(); scrollTo(0, 0); },
   hint: () => { S.sess!.hint = true; S.sess!.note = 'Mira la peça marcada.'; render(); },
   show: () => { const s = S.sess!; s.showed = true; if (!s.failed) grade(s.list[s.i], false); render(); },
+  explain: () => { asked = `${S.gameId}:${S.at}`; render(); },
   review: () => S.plan?.review && openGame(S.plan.review), habit: () => { S.plan!.habitDone = !S.plan!.habitDone; planCheck(); render(); },
   showmore: () => { S.shown += 40; render(); }, analysemore: () => { const w = S.games.filter(g => S.an.has(g.id)).length; S.limit = Math.max(S.limit, w) + BATCH; kv('limit', S.limit); runAnalysis(); render(); },
   pgn: () => importPgn($<HTMLTextAreaElement>('#pgnt').value), export: backup,
