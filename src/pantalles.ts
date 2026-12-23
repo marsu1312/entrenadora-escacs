@@ -5,7 +5,7 @@ import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
 import { nom } from './noms.ts';
-import { piece, play, thumb } from './aspecte.ts';
+import { ICON, piece, play, thumb } from './aspecte.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
 import { nomLinia, pendents, seguent, seguentLinia } from './domini.ts';
 import { compon, marca } from './pla.ts';
@@ -25,16 +25,12 @@ export function puzzles(n: number, focus?: string): Card[] {
 /* ---------- Entrena: portada ---------- */
 export function hub() {
   const due = [...S.cards.values()].filter(c => c.due <= dayStr()).length, dv = devs(), ok = FINALS.filter(f => S.finals[f.id]).length;
-  const item = (attr: string, p: string, name: string, sub: string) => `<li><button ${attr}><b>${name}</b><span>${sub}</span>${piece(p)}</button></li>`;
-  app.innerHTML = `<div class="wrap stackv"><h1>Què vols entrenar?</h1><ul class="tiles">
-  ${item('data-a="train"', 'n', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'pendent' : 'pendents'}, de les teves partides` : 'Problemes nous per als teus punts febles')}
-  ${item('data-x="vista:escola"', 'q', 'Escola', `Aprèn tot el joc. ${LLICONS.filter(l => S.school[`l:${l.id}`]).length} de ${LLICONS.length} lliçons`)}
-  ${item('data-x="problemes"', 'r', 'Problemes', `${weak[0] && FOCUS[weak[0].id] ? 'Deu, sobretot del que més et costa' : 'Deu al teu nivell'}. Nivell ${S.level || startLevel(elo())}`)}
-  ${item('data-x="llicons"', 'b', 'Domina les obertures', `Idea, variants i pla. ${Object.keys(S.courses).length} de ${CURSOS.length} començades`)}
-  ${item('data-x="vista:repas"', 'b', 'Repàs', (r => (r ? `${r} ${r === 1 ? 'cosa' : 'coses'} per recordar avui` : 'Avui no toca res'))(pendents(S.school, S.courses).length))}
-  ${item('data-x="vista:obertures"', 'p', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'}` : 'Veuràs on et desvies')}
-  ${item('data-x="vista:finals"', 'k', 'Finals bàsics', `${ok} de ${FINALS.length} superats`)}
-  ${item('data-x="partida"', 'n', 'Partida contra el motor', 'Al nivell que triïs')}</ul></div>`;
+  const fila = (attr: string, p: string, name: string, sub: string, fet?: [number, number]) => `<li><button class="item fitxa" ${attr}><span class="casella">${piece(p.toLowerCase(), p < 'a')}</span><span><b>${name}</b><span class="mut">${sub}</span>${fet ? `<span class="bar"><i style="width:${(fet[0] / fet[1]) * 100}%"></i></span>` : ''}</span>${ICON.seg}</button></li>`;
+  const grup = (t: string, l: string[]) => `<section class="grup"><h2>${t}</h2><ul class="list panell">${l.join('')}</ul></section>`, r = pendents(S.school, S.courses).length, ll = LLICONS.filter(l => S.school[`l:${l.id}`]).length, ob = Object.keys(S.courses).length;
+  app.innerHTML = `<div class="wrap stackv ample"><h1>Què vols entrenar?</h1><div class="grups">
+  ${grup('Cada dia', [fila('data-a="train"', 'P', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'pendent' : 'pendents'}, de les teves partides` : 'Problemes nous per als teus punts febles'), fila('data-x="vista:repas"', 'n', 'Repàs', r ? `${r} ${r === 1 ? 'cosa' : 'coses'} per recordar avui` : 'Avui no toca res')])}
+  ${grup('Aprèn', [fila('data-x="vista:escola"', 'Q', 'Escola', `Tot el joc: ${ll} de ${LLICONS.length} lliçons`, [ll, LLICONS.length]), fila('data-x="llicons"', 'b', 'Domina les obertures', `Idea, variants i pla: ${ob} de ${CURSOS.length} començades`, [ob, CURSOS.length])])}
+  ${grup('Practica', [fila('data-x="problemes"', 'R', 'Problemes', `${weak[0] && FOCUS[weak[0].id] ? 'Deu, sobretot del que més et costa' : 'Deu al teu nivell'}. Nivell ${S.level || startLevel(elo())}`), fila('data-x="vista:obertures"', 'p', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'}` : 'Veuràs on et desvies'), fila('data-x="vista:finals"', 'K', 'Finals bàsics', `${ok} de ${FINALS.length} superats`, [ok, FINALS.length]), fila('data-x="partida"', 'q', 'Partida contra el motor', 'Al nivell que triïs')])}</div></div>`;
 }
 
 export function startTheme(themes: string[], n: number) {
@@ -100,7 +96,7 @@ function joc() {
 /* ---------- Finals ---------- */
 function finals() {
   const nextF = FINALS.find(f => !S.finals[f.id]);
-  app.innerHTML = `<div class="wrap stackv"><h1>Finals bàsics</h1><p class="mut">Juga cada posició fins al final contra el motor. Comença per dalt: els primers són els més bàsics.</p><ul class="list">${FINALS.map(f => { const n = S.finals[f.id]; return `<li><button class="item pic" data-x="final:${f.id}">${thumb(f.fen, f.side, !!n)}<span><b>${f.name}</b><span class="mut">${f.goal === 'guanyar' ? 'Guanyar' : 'Fer taules'} amb ${f.side === 'white' ? 'blanques' : 'negres'}</span></span><span class="small">${n ? `${n} ${n === 1 ? 'cop' : 'cops'}` : f === nextF ? '<b class="good">Ara toca</b>' : ''}</span></button></li>`; }).join('')}</ul></div>`;
+  app.innerHTML = `<div class="wrap stackv"><h1>Finals bàsics</h1><p class="mut">Juga cada posició fins al final contra el motor. Comença per dalt: els primers són els més bàsics.</p><ul class="list panell">${FINALS.map(f => { const n = S.finals[f.id]; return `<li><button class="item pic" data-x="final:${f.id}">${thumb(f.fen, f.side, !!n)}<span><b>${f.name}</b><span class="mut">${f.goal === 'guanyar' ? 'Guanyar' : 'Fer taules'} amb ${f.side === 'white' ? 'blanques' : 'negres'}</span></span><span class="small">${n ? `${n} ${n === 1 ? 'cop' : 'cops'}` : f === nextF ? '<b class="good">Ara toca</b>' : ''}</span></button></li>`; }).join('')}</ul></div>`;
 }
 
 /* ---------- Obertures ---------- */
@@ -113,7 +109,7 @@ function obertures() {
   if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${nom(d.opening)} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
   const count = (k: Deviation[]) => S.games.filter(g => g.opening === k[0].opening && g.color === k[0].color).length;
   app.innerHTML = `<div class="wrap stackv"><h1>Practica les obertures</h1><p class="mut">${l.length ? 'La primera jugada de cada partida on perds terreny. Practica-la des del començament fins que et surti sola.' : S.an.size ? 'No he trobat cap desviació important a les teves obertures.' : 'Encara no hi ha partides analitzades.'}</p>
-  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Et costa uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
+  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list panell">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Et costa uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
 }
 /** Juga sol les respostes del rival fins que torna a tocar a la persona. */
 function advance() { const x = D!; while (x.i < x.d.line.length && x.chess.turn() !== (x.d.color === 'white' ? 'w' : 'b')) playUci(x.chess, x.d.line[x.i++]); }
@@ -171,7 +167,7 @@ let which: 'passada' | 'actual' = 'passada';
 const weekOf = (start: string) => week(start, S.games, S.an, S.attempts, S.days, m => m.theme ?? null);
 export function weekRow() {
   const s = addDays(monday(dayStr()), -7); if (S.weekSeen === s) return ''; const w = weekOf(s); if (!w.analysed && !w.attempts) return '';
-  return `<button class="item plain say" data-x="resum"><span><b>Ja tens el resum de la setmana passada</b><span class="mut">Mira què ha millorat i en què centrar-te ara.</span></span><span aria-hidden="true">→</span></button>`;
+  return `<button class="item plain say" data-x="resum"><span><b>Ja tens el resum de la setmana passada</b><span class="mut">Mira què ha millorat i en què centrar-te ara.</span></span>${ICON.seg}</button>`;
 }
 function setmana() {
   const start = addDays(monday(dayStr()), which === 'passada' ? -7 : 0), w = weekOf(start), was = weekOf(addDays(start, -7)), c = compare(w, was), f = (d: string) => new Date(d + 'T12:00').toLocaleDateString('ca', { day: 'numeric', month: 'long' });

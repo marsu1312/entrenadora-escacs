@@ -7,7 +7,7 @@ let sound = false;
 export function look(p: { theme?: Tema; board?: Tauler; sound?: boolean }) {
   const r = document.documentElement, th = p.theme ?? 'auto'; if (th === 'auto') delete r.dataset.theme; else r.dataset.theme = th === 'clar' ? 'light' : 'dark';
   r.dataset.board = p.board ?? 'granat'; sound = !!p.sound; ls.set({ theme: th, board: r.dataset.board });
-  document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]').forEach(m => { m.content = th === 'clar' || (th === 'auto' && m.media.includes('light')) ? '#7a1f2b' : '#5a1520'; });
+  document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]').forEach(m => { m.content = th === 'clar' || (th === 'auto' && m.media.includes('light')) ? '#6b1a27' : '#47121c'; });
 }
 /** Abans de saber qui és la persona, perquè la pantalla no canviï de color en obrir-se. */
 look(ls.get());
@@ -31,13 +31,16 @@ export function lastWeek(days: string[], today: string) {
   const set = new Set(days), n = ['dg', 'dl', 'dt', 'dc', 'dj', 'dv', 'ds'], l = Array.from({ length: 7 }, (_, i) => { const d = new Date(today + 'T12:00Z'); d.setUTCDate(d.getUTCDate() - 6 + i); return { k: d.toISOString().slice(0, 10), n: n[d.getUTCDay()] }; });
   return `<div class="week" role="img" aria-label="${l.filter(x => set.has(x.k)).length} dies entrenats dels últims 7">${l.map(x => `<span class="${set.has(x.k) ? 'on' : ''}${x.k === today ? ' ara' : ''}"><i>${set.has(x.k) ? '✓' : ''}</i>${x.n}</span>`).join('')}</div>`;
 }
-const svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const svg = (d: string) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const ICON: Record<string, string> = {
   avui: svg('<rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M8 3v4M16 3v4M8.5 13.5l2.5 2.5 4.5-5"/>'),
   entrena: svg('<rect x="4" y="4" width="16" height="16" rx="2.5"/><path class="f" d="M4 6.5A2.5 2.5 0 0 1 6.5 4H12v8H4zM12 12h8v5.5a2.5 2.5 0 0 1-2.5 2.5H12z"/>'),
   partides: svg('<path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>'),
   diagnostic: svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
   progres: svg('<path d="M4 19h16M5 14.5l4.5-5 4 3.5L20 5.5"/>'),
+  seg: svg('<path d="M9 5l7 7-7 7"/>'),
+  ant: svg('<path d="M15 5l-7 7 7 7"/>'),
+  ajusta: svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
 };
 
 /* ---------- Sons ---------- */
