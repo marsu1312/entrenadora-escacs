@@ -7,8 +7,10 @@ import { FINALS } from './finals.ts';
 import { nom } from './noms.ts';
 import { piece, play, thumb } from './aspecte.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
+import { pendents, seguent } from './domini.ts';
+import { LLICONS } from './escola.ts';
 import { CLASS, compare, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
-import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
+import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, startCards, weak, wire, X } from './main.ts';
 import type { Card, Extra, Game, Line } from './types.ts';
 import raw from './problemes.json';
 
@@ -25,11 +27,18 @@ export function hub() {
   const item = (attr: string, p: string, name: string, sub: string) => `<li><button ${attr}><b>${name}</b><span>${sub}</span>${piece(p)}</button></li>`;
   app.innerHTML = `<div class="wrap stackv"><h1>Què vols entrenar?</h1><ul class="tiles">
   ${item('data-a="train"', 'n', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'pendent' : 'pendents'}, de les teves partides` : 'Problemes nous per als teus punts febles')}
-  ${item('data-x="problemes"', 'q', 'Problemes', `${weak[0] && FOCUS[weak[0].id] ? 'Deu, sobretot del que més et costa' : 'Deu al teu nivell'}. Nivell ${S.level || startLevel(elo())}`)}
-  ${item('data-x="llicons"', 'b', 'Entén les obertures', `La idea i el pla. ${Object.keys(S.courses).length} de ${CURSOS.length} fetes`)}
+  ${item('data-x="vista:escola"', 'q', 'Escola', `Aprèn tot el joc. ${LLICONS.filter(l => S.school[`l:${l.id}`]).length} de ${LLICONS.length} lliçons`)}
+  ${item('data-x="problemes"', 'r', 'Problemes', `${weak[0] && FOCUS[weak[0].id] ? 'Deu, sobretot del que més et costa' : 'Deu al teu nivell'}. Nivell ${S.level || startLevel(elo())}`)}
+  ${item('data-x="llicons"', 'b', 'Domina les obertures', `Idea, variants i pla. ${Object.keys(S.courses).length} de ${CURSOS.length} començades`)}
+  ${item('data-x="vista:repas"', 'b', 'Repàs', (r => (r ? `${r} ${r === 1 ? 'cosa' : 'coses'} per recordar avui` : 'Avui no toca res'))(pendents(S.school, S.courses).length))}
   ${item('data-x="vista:obertures"', 'p', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'}` : 'Veuràs on et desvies')}
   ${item('data-x="vista:finals"', 'k', 'Finals bàsics', `${ok} de ${FINALS.length} superats`)}
-  ${item('data-x="partida"', 'r', 'Partida contra el motor', 'Al nivell que triïs')}</ul></div>`;
+  ${item('data-x="partida"', 'n', 'Partida contra el motor', 'Al nivell que triïs')}</ul></div>`;
+}
+
+export function startTheme(themes: string[], n: number) {
+  const f = new Set(themes.map(t => base.temes.indexOf(t))), t = dayStr(), lv = S.level || startLevel(elo());
+  const l = base.llista.filter(p => p[4].some(x => f.has(x))).sort((a, b) => +S.seen.has(a[0]) - +S.seen.has(b[0]) || Math.abs(a[3] - lv) - Math.abs(b[3] - lv)).slice(0, n).map(p => toCard(base, p, t)); startCards(l); go('entrena');
 }
 
 /* ---------- Jugar contra el motor ---------- */
@@ -98,7 +107,7 @@ let D: { d: Deviation; i: number; chess: Chess; note: string; failed: boolean; d
 export const inDrill = () => !!D;
 export const devs = () => deviations(S.games, S.an).filter(d => !S.drills[d.id]?.skip);
 const saveDrill = (id: string, x: Drill) => { S.drills[id] = x; kv('obertures', S.drills); };
-const lessonLink = (d: Deviation) => { const g = S.games.find(x => x.id === d.game), c = g && courseOf(g); return c ? `<div><button class="link" data-x="curs:${c.id}">Entén la idea de l’obertura</button></div>` : ''; };
+const lessonLink = (d: Deviation) => { const g = S.games.find(x => x.id === d.game), c = g && courseOf(g); return c ? `<div><button class="link" data-x="obre:${c.id}">Entén la idea de l’obertura</button></div>` : ''; };
 function obertures() {
   if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${nom(d.opening)} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
   const count = (k: Deviation[]) => S.games.filter(g => g.opening === k[0].opening && g.color === k[0].color).length;
@@ -140,6 +149,9 @@ function drillEnd(x: NonNullable<typeof D>, u: string, ok: boolean) { playUci(x.
 /* ---------- Pràctica del dia ---------- */
 export function dailyExtra(): Extra | undefined {
   const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], l = nextCourse(S.games, S.courses), k = extraType(weak[0]?.id, t, !!(d || l), true);
+  const n = pendents(S.school, S.courses).length, dia = Math.round(Date.parse(t + 'T00:00Z') / 864e5) % 3, e = seguent(S.school, weak.map(w => w.id));
+  if (n >= 5 || (n && dia === 0)) return { type: 'repas', id: 'repas', name: `${n} ${n === 1 ? 'línia o lliçó' : 'línies i lliçons'} per recordar`, done: false };
+  if (e && dia === 1) return { type: 'escola', id: e.l.id, name: e.l.name, done: false };
   if (k === 'obertura' && l) return { type: 'llico', id: l.id, name: l.name, done: false }; // primer entendre-la, després practicar-la
   return k === 'obertura' ? { type: k, id: d!.id, name: `${nom(d!.opening)}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
 }
@@ -147,9 +159,9 @@ export function dailyExtra(): Extra | undefined {
 function extraDone(type: Extra['type'], id: string) { const x = S.plan?.extra; if (x && !x.done && x.type === type && x.id === id && S.plan!.date === dayStr()) { x.done = true; planCheck(); } }
 
 /** Qualsevol lliçó acabada val com a pràctica del dia, també si el pla en proposava una altra. */
-export function lessonDone(id: string, name: string): boolean {
+export function lessonDone(id: string, name: string, type: Extra['type'] = 'llico'): boolean {
   const p = S.plan; if (!p || p.date !== dayStr() || p.complete || p.extra?.done) return false;
-  p.extra = { type: 'llico', id, name, done: true }; planCheck(); return true;
+  p.extra = { type, id, name, done: true }; planCheck(); return true;
 }
 
 /* ---------- Setmana ---------- */
@@ -187,7 +199,7 @@ queueMicrotask(() => Object.assign(X, {
   pista: () => { const p = P!; p.pre!.then(l => { if (alive(p) && !p.busy) { p.hint = l.pv[0]; joc(); } }).catch(() => {}); },
   nivell: (k: string) => { P!.level = k as Level; try { localStorage.setItem('entrenadora-rival', k); } catch { /* sense emmagatzematge */ } joc(); },
   obertura: (id: string) => { const d = devs().find(x => x.id === id); if (!d) return; D = { d, i: 0, chess: new Chess(), note: '', failed: false, done: false, busy: false, plan: false }; advance(); key(D); render(); scrollTo(0, 0); },
-  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (x.type === 'llico') X.curs(x.id); else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
+  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (x.type === 'escola') { X.llico(x.id.replace(/^l:/, '')); } else if (x.type === 'repas') go('repas'); else if (x.type === 'llico') { if (x.id.startsWith('v:')) X.linia(x.id.slice(2)); else X.curs(x.id); } else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
   salta: () => { const x = D!; while (x.i < x.d.line.length) playUci(x.chess, x.d.line[x.i++]); x.note = ''; drill(); },
   solucio: async () => { const x = D!; if (!S.drills[x.d.id]?.solutions) { x.busy = true; drill(); await key(x); x.busy = false; if (D !== x) return; } if (!S.drills[x.d.id].skip) { if (!x.failed) { x.failed = true; score(x, false); } drillEnd(x, S.drills[x.d.id].solutions![0], false); } drill(); },
   seguir: () => { const x = D!; startGame({ fen: x.chess.fen(), side: x.d.color, back: 'obertures' }); }, llista: () => { const plan = D?.plan; D = null; if (plan) go('avui'); else render(); scrollTo(0, 0); },

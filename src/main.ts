@@ -19,6 +19,9 @@ import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
 import { dailyExtra, hub, inDrill, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import { inLesson } from './formacio.ts';
+import { inAula } from './aula.ts';
+import type { Memoria } from './domini.ts';
+import { LLICONS } from './escola.ts';
 import { nom } from './noms.ts';
 import { changed, ICON, lastWeek, look, marks, path, play, TAULERS, TEMES, type Tauler, type Tema } from './aspecte.ts';
 import { keepAwake, keepData, offline, watchVersion } from './mobil.ts';
@@ -38,7 +41,7 @@ export const S = {
   user: '', demo: false, db: null as DB | null, games: [] as Game[], an: new Map<string, Analysis>(), cards: new Map<string, Card>(), attempts: [] as Attempt[],
   plan: null as DayPlan | null, days: [] as string[], months: [] as string[], limit: BATCH, lastSync: 0, bad: new Set<string>(),
   syncing: false, paused: false, running: false, msg: '', progress: '', view: 'avui', gameId: '', at: 0, focus: '', sess: null as Sess | null, cls: '', shown: 40,
-  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', saved: '', update: false, courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
+  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', saved: '', update: false, courses: {} as Record<string, number>, school: {} as Memoria, prefs: { size: 'normal', plan: 'complet' } as Prefs,
 };
 const SCALE: Record<Prefs['size'], number> = { normal: 1, gran: 1.18, 'molt-gran': 1.35 };
 function applySize() { const r = document.documentElement; r.style.setProperty('--k', String(SCALE[S.prefs.size] ?? 1)); r.toggleAttribute('data-big', S.prefs.size !== 'normal'); look(S.prefs); }
@@ -53,7 +56,7 @@ async function load(user: string) {
   S.games = (await db.all<Game>('games')).map(x => x[1]); (await db.all<Analysis>('analyses')).forEach(([k, v]) => S.an.set(k, v)); (await db.all<Card>('cards')).forEach(([k, v]) => S.cards.set(k, v));
   const m = new Map(await db.all<any>('kv'));
   S.attempts = m.get('attempts') ?? []; S.plan = m.get('plan') ?? null; S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
-  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.saved = m.get('copia') ?? ''; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
+  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.school = m.get('escola') ?? {}; S.saved = m.get('copia') ?? ''; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
   if (demo && !S.games.length) {
     const d = (await import('./demo.json')).default as unknown as { games: Game[]; analyses: Analysis[]; cards: Card[] }, now = Date.now() / 1000;
     await addGames(d.games.map(g => ({ ...g, endTime: now + g.endTime })));
@@ -87,7 +90,7 @@ function ensurePlan() {
   S.plan = { date: t, short, target: cardsToday(short ? 5 : 8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extra: S.an.size && !short ? dailyExtra() : undefined };
   if (S.an.size) kv('plan', S.plan);
 }
-const EXTRA = { llico: 'Aprèn una obertura', obertura: 'Practica una obertura', final: 'Practica un final' };
+const EXTRA = { llico: 'Aprèn una obertura', obertura: 'Practica una obertura', final: 'Practica un final', escola: 'Lliçó de l’escola', repas: 'Repassa el que has après' };
 /** Canviar de pla adapta el d'avui, si encara no està acabat; el que ja és fet compta. */
 function switchPlan(plan: Prefs['plan']) {
   S.prefs.plan = plan; kv('prefs', S.prefs); const p = S.plan; if (!p || p.complete || !S.an.size) return;
@@ -228,13 +231,13 @@ export function status() {
 }
 /** A les pantalles interiors, el títol deixa lloc al botó de tornar: a la pantalla d'inici del mòbil no n'hi ha cap altre. */
 function header() {
-  const back = ['joc', 'obertures', 'finals', 'formacio', 'partida', 'setmana', 'configuracio'].includes(S.view) || (S.view === 'entrena' && S.sess);
+  const back = ['joc', 'obertures', 'finals', 'formacio', 'linia', 'escola', 'repas', 'partida', 'setmana', 'configuracio'].includes(S.view) || (S.view === 'entrena' && S.sess);
   $('#top').innerHTML = S.user ? `<div>${back ? '<button class="back" data-a="back"><span aria-hidden="true">←</span> Torna</button>' : '<b>Entrenadora d’escacs</b>'}${S.view === 'configuracio' ? '' : '<a href="#configuracio">Configuració</a>'}</div>` : '';
 }
 let from = 'partides';
 function goBack() {
   const v = S.view;
-  if (v === 'joc') X.surt(''); else if (v === 'obertures' && inDrill()) X.llista(''); else if (v === 'formacio' && inLesson()) X.llicons(''); else if (v === 'entrena') X.hub('');
+  if (v === 'joc') X.surt(''); else if (v === 'obertures' && inDrill()) X.llista(''); else if (v === 'formacio' && inLesson()) X.tornaobertura(''); else if (v === 'linia') X.tornalinia(''); else if (v === 'escola' && inAula()) X.llistaescola(''); else if (v === 'entrena') X.hub('');
   else go(v === 'partida' ? from : v === 'setmana' ? 'progres' : v === 'configuracio' ? 'avui' : 'entrena');
 }
 /** soft: actualització de fons; no toca les pantalles on s'està jugant o escrivint. */
@@ -242,7 +245,7 @@ export function render(soft = false) {
   status(); if (soft && !['avui', 'partides', 'diagnostic', 'progres'].includes(S.view)) return;
   drop();
   header();
-  $('#nav').innerHTML = S.user ? NAV.map(([k, n]) => `<a href="#${k}" ${k === S.view || (k === 'partides' && S.view === 'partida') || (k === 'entrena' && ['joc', 'obertures', 'finals', 'formacio'].includes(S.view)) || (k === 'progres' && S.view === 'setmana') ? 'aria-current="page"' : ''}>${ICON[k]}${n}</a>`).join('') : '';
+  $('#nav').innerHTML = S.user ? NAV.map(([k, n]) => `<a href="#${k}" ${k === S.view || (k === 'partides' && S.view === 'partida') || (k === 'entrena' && ['joc', 'obertures', 'finals', 'formacio', 'linia', 'escola', 'repas'].includes(S.view)) || (k === 'progres' && S.view === 'setmana') ? 'aria-current="page"' : ''}>${ICON[k]}${n}</a>`).join('') : '';
   if (!S.user) return welcome();
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
 }
@@ -275,6 +278,7 @@ function avui() {
 
 const newSess = (list: Card[], puzzles = false): Sess | null => (list.length ? { list, i: 0, failed: false, solved: false, tries: 0, ok: 0, total: list.length, note: '', hint: 0, showed: false, step: 0, wait: false, puzzles, res: [] } : null);
 export function startPuzzles() { S.focus = ''; S.sess = newSess(puzzles(10, weak[0]?.id), true); }
+export function startCards(l: Card[]) { S.focus = ''; S.sess = newSess(l, true); }
 function startSession(focus = '') {
   const w = weak.find(x => x.id === focus), left = Math.max(0, S.plan!.target - S.plan!.done), own = w ? session([...S.cards.values()].filter(w.match), dayStr(), 8, w.match) : [];
   S.focus = focus; S.sess = newSess(w ? [...own, ...puzzles(8 - own.length, w.id)] : cardsToday(left || 8));
@@ -402,7 +406,7 @@ function progres() {
   const t = dayStr(), tries = firstTries(S.attempts), wk = tries.filter(a => a.date > addDays(t, -7)), cl = [...new Set(S.games.filter(g => g.rating).map(g => g.timeClass))], old = [...S.games].reverse();
   if (!cl.includes(S.cls)) S.cls = cl.sort((a, b) => old.filter(g => g.timeClass === b).length - old.filter(g => g.timeClass === a).length)[0] ?? '';
   app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>Progrés</h1><div class="kpis"><div><b class="num">${streak(S.days, t)}</b>${streak(S.days, t) === 1 ? 'dia' : 'dies'} de ratxa</div><div><b class="num">${wk.length ? Math.round((wk.filter(a => a.ok).length / wk.length) * 100) + ' %' : '–'}</b>encert en 7 dies</div><div><b class="num">${[...S.cards.values()].filter(c => c.box >= 3).length}</b>exercicis consolidats</div></div><div class="row"><a class="btn alt" href="#setmana">Resum setmanal</a></div></div></section>
-  <div class="wrap stackv" style="gap:36px"><div class="stackv"><div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div><section id="elo"></section></div><section id="err"></section><section id="acc"></section><section class="stackv" style="gap:6px"><h2>El teu entrenament</h2><p>Nivell de problemes: <b class="num">${S.level || 'encara no n’has fet cap'}</b></p><p>Finals superats: <b class="num">${Object.keys(S.finals).length} de ${FINALS.length}</b></p><p>Lliçons d’obertures: <b class="num">${Object.keys(S.courses).length} de ${CURSOS.length}</b></p></section></div>`;
+  <div class="wrap stackv" style="gap:36px"><div class="stackv"><div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div><section id="elo"></section></div><section id="err"></section><section id="acc"></section><section class="stackv" style="gap:6px"><h2>El teu entrenament</h2><p>Nivell de problemes: <b class="num">${S.level || 'encara no n’has fet cap'}</b></p><p>Finals superats: <b class="num">${Object.keys(S.finals).length} de ${FINALS.length}</b></p><p>Lliçons de l’escola: <b class="num">${LLICONS.filter(l => S.school[`l:${l.id}`]).length} de ${LLICONS.length}</b></p><p>Lliçons d’obertures: <b class="num">${Object.keys(S.courses).length} de ${CURSOS.length}</b></p></section></div>`;
   chart('elo', `Elo en ${(CLS[S.cls] ?? '').toLowerCase()}`, old.filter(g => g.timeClass === S.cls && g.rating).map(g => ({ x: date(g.endTime), y: g.rating })), n => String(Math.round(n)));
   const an = old.filter(g => S.an.has(g.id) && g.timeClass === S.cls), gr = an.map(g => S.an.get(g.id)!.mistakes.filter(m => m.sev === 'greu').length);
   chart('err', `Errors greus per partida en ${(CLS[S.cls] ?? '').toLowerCase()}, mitjana de 5`, an.slice(4).map((g, i) => ({ x: date(g.endTime), y: gr.slice(i, i + 5).reduce((s, x) => s + x, 0) / 5 })), n => dec(n), true);

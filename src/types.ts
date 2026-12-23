@@ -38,4 +38,4 @@ export interface Attempt { date: string; card: string; ok: boolean }
 export interface DayPlan { date: string; target: number; done: number; review?: string; reviewed: boolean; habit: string; habitDone: boolean; complete: boolean; extra?: Extra; short?: boolean }
 export interface Prefs { size: 'normal' | 'gran' | 'molt-gran'; plan: 'curt' | 'complet'; theme?: 'auto' | 'clar' | 'fosc'; board?: 'granat' | 'fusta' | 'verd' | 'blau'; sound?: boolean }
 /** Pràctica del dia: una lliçó, una obertura o un final. */
-export interface Extra { type: 'llico' | 'obertura' | 'final'; id: string; name: string; done: boolean }
+export interface Extra { type: 'llico' | 'obertura' | 'final' | 'escola' | 'repas'; id: string; name: string; done: boolean }
