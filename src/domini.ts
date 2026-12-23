@@ -1,5 +1,5 @@
 import { addDays, dayStr, review } from './core.ts';
-import { CURSOS, type Curs } from './cursos.ts';
+import { courseOf, CURSOS, type Curs } from './cursos.ts';
 import { LLICONS, type Llico } from './escola.ts';
 import { jugades, LINIES } from './linies.ts';
 import type { Card } from './types.ts';
@@ -30,4 +30,9 @@ const PER: Record<string, string[]> = { penjades: ['penjades', 'metode'], 'tacti
 export function seguent(m: Memoria, febles: string[]): { l: Llico; feble: boolean } | undefined {
   for (const w of febles) for (const id of PER[w] ?? []) if (!m[`l:${id}`]) return { l: LLICONS.find(x => x.id === id)!, feble: true };
   const l = LLICONS.find(x => !m[`l:${x.id}`]); return l && { l, feble: false };
+}
+/** La variant pendent de les obertures ja començades; primer, les que més es juguen. */
+export function seguentLinia(m: Memoria, games: Parameters<typeof courseOf>[0][], cursos: Record<string, number>): { c: Curs; k: number } | undefined {
+  const n = new Map<Curs, number>(); for (const g of games) { const c = courseOf(g); if (c) n.set(c, (n.get(c) ?? 0) + 1); }
+  for (const c of CURSOS.filter(c => cursos[c.id]).sort((a, b) => (n.get(b) ?? 0) - (n.get(a) ?? 0))) for (let k = 1; k < quantes(c); k++) if (!m[`v:${c.id}:${k}`]) return { c, k };
 }

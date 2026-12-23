@@ -7,7 +7,8 @@ import { FINALS } from './finals.ts';
 import { nom } from './noms.ts';
 import { piece, play, thumb } from './aspecte.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
-import { pendents, seguent } from './domini.ts';
+import { nomLinia, pendents, seguent, seguentLinia } from './domini.ts';
+import { compon, marca } from './pla.ts';
 import { LLICONS } from './escola.ts';
 import { CLASS, compare, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, startCards, weak, wire, X } from './main.ts';
@@ -146,22 +147,23 @@ async function drillMove(u: string) {
 function score(x: NonNullable<typeof D>, ok: boolean) { const s = S.drills[x.d.id]; saveDrill(x.d.id, { ...s, ...(({ box, due, seen }) => ({ box, due, seen }))(review(s as unknown as Card, ok, dayStr())) }); S.attempts.push({ date: dayStr(), card: `obertura:${x.d.id}`, ok }); kv('attempts', S.attempts); }
 function drillEnd(x: NonNullable<typeof D>, u: string, ok: boolean) { playUci(x.chess, u); x.done = true; if (ok) score(x, true); else saveDrill(x.d.id, { ...S.drills[x.d.id], due: addDays(dayStr(), 1) }); }
 
-/* ---------- Pràctica del dia ---------- */
-export function dailyExtra(): Extra | undefined {
-  const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], l = nextCourse(S.games, S.courses), k = extraType(weak[0]?.id, t, !!(d || l), true);
-  const n = pendents(S.school, S.courses).length, dia = Math.round(Date.parse(t + 'T00:00Z') / 864e5) % 3, e = seguent(S.school, weak.map(w => w.id));
-  if (n >= 5 || (n && dia === 0)) return { type: 'repas', id: 'repas', name: `${n} ${n === 1 ? 'línia o lliçó' : 'línies i lliçons'} per recordar`, done: false };
-  if (e && dia === 1) return { type: 'escola', id: e.l.id, name: e.l.name, done: false };
-  if (k === 'obertura' && l) return { type: 'llico', id: l.id, name: l.name, done: false }; // primer entendre-la, després practicar-la
-  return k === 'obertura' ? { type: k, id: d!.id, name: `${nom(d!.opening)}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
+/* ---------- Activitats del dia ---------- */
+export function dailyPlan(min: 10 | 20 | 30, review?: string) {
+  const t = dayStr(), dia = Math.round(Date.parse(t + 'T00:00Z') / 864e5), n = pendents(S.school, S.courses).length, x = (type: Extra['type'], id: string, name: string): Extra => ({ type, id, name, done: false });
+  // Aprendre: l'escola i les obertures que es juguen s'alternen.
+  const e = seguent(S.school, weak.map(w => w.id)), l = nextCourse(S.games, S.courses), v = seguentLinia(S.school, S.games, S.courses);
+  const esc1 = e && x('escola', e.l.id, e.l.name), ob = l ? x('llico', l.id, l.name) : v && x('llico', `v:${v.c.id}:${v.k}`, `${v.c.name}: ${nomLinia(v.c, v.k)}`), torn = min === 30 ? dia % 3 === 2 : Math.floor(dia / 3) % 2 === 1, apren = torn ? ob ?? esc1 : esc1 ?? ob;
+  // Practicar: on et desvies a les teves partides o un final.
+  const d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0];
+  const practica = extraType(weak[0]?.id, t, !!d, true) === 'obertura' ? x('obertura', d!.id, `${nom(d!.opening)}, jugada ${(d!.ply >> 1) + 1}`) : x('final', f.id, f.name);
+  return compon(min, dia, { repas: n ? x('repas', 'repas', `${Math.min(6, n)} ${n === 1 ? 'línia o lliçó' : 'línies i lliçons'} per recordar`) : undefined, molts: n >= 5, apren, practica, review });
 }
 /** Compta haver-la acabat, encara que no surti bé. */
-function extraDone(type: Extra['type'], id: string) { const x = S.plan?.extra; if (x && !x.done && x.type === type && x.id === id && S.plan!.date === dayStr()) { x.done = true; planCheck(); } }
+function extraDone(type: Extra['type'], id: string) { const p = S.plan, x = p?.extras.find(x => !x.done && x.type === type && x.id === id); if (x && p!.date === dayStr()) { x.done = true; planCheck(); } }
 
-/** Qualsevol lliçó acabada val com a pràctica del dia, també si el pla en proposava una altra. */
+/** Qualsevol lliçó acabada val com a activitat del dia, també si el pla en proposava una altra. */
 export function lessonDone(id: string, name: string, type: Extra['type'] = 'llico'): boolean {
-  const p = S.plan; if (!p || p.date !== dayStr() || p.complete || p.extra?.done) return false;
-  p.extra = { type, id, name, done: true }; planCheck(); return true;
+  const p = S.plan; if (!p || p.date !== dayStr() || !marca(p, { type, id, name, done: true })) return false; planCheck(); return true;
 }
 
 /* ---------- Setmana ---------- */
@@ -199,7 +201,7 @@ queueMicrotask(() => Object.assign(X, {
   pista: () => { const p = P!; p.pre!.then(l => { if (alive(p) && !p.busy) { p.hint = l.pv[0]; joc(); } }).catch(() => {}); },
   nivell: (k: string) => { P!.level = k as Level; try { localStorage.setItem('entrenadora-rival', k); } catch { /* sense emmagatzematge */ } joc(); },
   obertura: (id: string) => { const d = devs().find(x => x.id === id); if (!d) return; D = { d, i: 0, chess: new Chess(), note: '', failed: false, done: false, busy: false, plan: false }; advance(); key(D); render(); scrollTo(0, 0); },
-  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (x.type === 'escola') { X.llico(x.id.replace(/^l:/, '')); } else if (x.type === 'repas') go('repas'); else if (x.type === 'llico') { if (x.id.startsWith('v:')) X.linia(x.id.slice(2)); else X.curs(x.id); } else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
+  extra: (n: string) => { const x = S.plan!.extras[+n]; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (x.type === 'escola') { X.llico(x.id.replace(/^l:/, '')); } else if (x.type === 'repas') go('repas'); else if (x.type === 'llico') { if (x.id.startsWith('v:')) X.linia(x.id.slice(2)); else X.curs(x.id); } else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
   salta: () => { const x = D!; while (x.i < x.d.line.length) playUci(x.chess, x.d.line[x.i++]); x.note = ''; drill(); },
   solucio: async () => { const x = D!; if (!S.drills[x.d.id]?.solutions) { x.busy = true; drill(); await key(x); x.busy = false; if (D !== x) return; } if (!S.drills[x.d.id].skip) { if (!x.failed) { x.failed = true; score(x, false); } drillEnd(x, S.drills[x.d.id].solutions![0], false); } drill(); },
   seguir: () => { const x = D!; startGame({ fen: x.chess.fen(), side: x.d.color, back: 'obertures' }); }, llista: () => { const plan = D?.plan; D = null; if (plan) go('avui'); else render(); scrollTo(0, 0); },

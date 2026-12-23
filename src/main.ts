@@ -17,9 +17,10 @@ import { accepts, extend, positionAt, solutionsAt } from './combinacio.ts';
 import { mainReason, REASON, type Reason } from './setmana.ts';
 import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
-import { dailyExtra, hub, inDrill, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
+import { dailyPlan, hub, inDrill, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import { inLesson } from './formacio.ts';
 import { inAula } from './aula.ts';
+import { acabat, actualitza, barreja, EXPLICA, grup, MINUTS } from './pla.ts';
 import type { Memoria } from './domini.ts';
 import { LLICONS } from './escola.ts';
 import { nom } from './noms.ts';
@@ -55,7 +56,7 @@ async function load(user: string) {
   Object.assign(S, { user, demo, db, games: [], an: new Map(), cards: new Map(), attempts: [], plan: null, days: [], months: [], limit: BATCH, lastSync: 0, bad: new Set(), msg: '', progress: '', sess: null, focus: '', cls: '', syncing: false, running: false, paused: false, shown: 40 });
   S.games = (await db.all<Game>('games')).map(x => x[1]); (await db.all<Analysis>('analyses')).forEach(([k, v]) => S.an.set(k, v)); (await db.all<Card>('cards')).forEach(([k, v]) => S.cards.set(k, v));
   const m = new Map(await db.all<any>('kv'));
-  S.attempts = m.get('attempts') ?? []; S.plan = m.get('plan') ?? null; S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
+  S.attempts = m.get('attempts') ?? []; S.plan = actualitza(m.get('plan')); S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
   S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.school = m.get('escola') ?? {}; S.saved = m.get('copia') ?? ''; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
   if (demo && !S.games.length) {
     const d = (await import('./demo.json')).default as unknown as { games: Game[]; analyses: Analysis[]; cards: Card[] }, now = Date.now() / 1000;
@@ -85,23 +86,25 @@ async function sortOld() {
 const cardsToday = (n: number) => { const own = session([...S.cards.values()], dayStr(), Math.ceil(n * 0.75), weak[0]?.match); return [...own, ...puzzles(n - own.length, weak[0]?.id)]; };
 export const elo = () => S.games.find(g => g.rating && g.timeClass !== 'daily')?.rating ?? 0;
 function ensurePlan() {
-  const t = dayStr(), short = S.prefs.plan === 'curt';
-  if (S.plan?.date === t && (S.plan.target || S.plan.done || S.plan.complete)) { if (!S.plan.review) { S.plan.review = pickReview(); } if (!short && !S.plan.extra && !S.plan.complete && S.an.size) S.plan.extra = dailyExtra(); return; }
-  S.plan = { date: t, short, target: cardsToday(short ? 5 : 8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extra: S.an.size && !short ? dailyExtra() : undefined };
+  const t = dayStr(), p = S.plan, min = MINUTS[S.prefs.plan];
+  if (p?.date === t && (p.target || p.done || p.complete)) { if (!p.complete && S.an.size && !p.extras.length && !p.reviewed) { const n = dailyPlan(min, pickReview()); p.review = n.review; p.extras = n.extras; } return; }
+  const n = S.an.size ? dailyPlan(min, pickReview()) : { exercicis: min === 10 ? 5 : 8, extras: [] };
+  S.plan = { date: t, min, target: cardsToday(n.exercicis).length, done: 0, review: n.review, reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extras: n.extras };
   if (S.an.size) kv('plan', S.plan);
 }
 const EXTRA = { llico: 'Aprèn una obertura', obertura: 'Practica una obertura', final: 'Practica un final', escola: 'Lliçó de l’escola', repas: 'Repassa el que has après' };
 /** Canviar de pla adapta el d'avui, si encara no està acabat; el que ja és fet compta. */
 function switchPlan(plan: Prefs['plan']) {
   S.prefs.plan = plan; kv('prefs', S.prefs); const p = S.plan; if (!p || p.complete || !S.an.size) return;
-  p.short = plan === 'curt'; p.target = p.short ? Math.min(5, p.target) : Math.max(p.target, p.done + cardsToday(Math.max(0, 8 - p.done)).length); p.extra = p.short ? (p.extra?.done ? p.extra : undefined) : p.extra ?? dailyExtra(); planCheck();
+  const n = dailyPlan(MINUTS[plan], p.review ?? pickReview()); p.min = MINUTS[plan]; p.target = p.done + cardsToday(Math.max(0, n.exercicis - p.done)).length;
+  if (!p.reviewed) p.review = n.review; p.extras = barreja(p.extras.filter(x => x.done), n.extras); planCheck();
 }
 function pickReview() {
   const done: string[] = JSON.parse(store.get('entrenadora-repassades:' + S.user) ?? '[]'), c = S.games.filter(g => S.an.get(g.id)?.mistakes.some(m => m.sev !== 'imprecisio') && !done.includes(g.id));
   return (c.find(g => g.result === 'loss') ?? c[0])?.id;
 }
 export function planCheck() {
-  const p = S.plan!; const ok = p.done >= p.target && (p.reviewed || !p.review) && (!p.extra || p.extra.done) && (p.short || p.habitDone);
+  const p = S.plan!, ok = acabat(p);
   if (ok && !p.complete) { p.complete = true; if (!S.days.includes(p.date)) S.days.push(p.date); kv('days', S.days); }
   kv('plan', p);
 }
@@ -262,17 +265,20 @@ function empty() {
 }
 function avui() {
   if (!S.an.size) return empty();
-  const p = S.plan!, left = Math.max(0, p.target - p.done), next = cardsToday(1)[0], g = S.games.find(x => x.id === p.review), n = streak(S.days, dayStr()), x = p.extra, toReview = !!p.review && !p.reviewed;
-  const tick = (on: boolean) => `<span class="tick ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`;
-  const head = p.complete ? 'Feina feta per avui' : left ? `Avui et ${left === 1 ? 'toca 1 exercici' : `toquen ${left} exercicis`}` : toReview ? 'Ara, repassa una partida' : x && !x.done ? `Ara, ${EXTRA[x.type].toLowerCase()}` : 'Et queda posar-ho en pràctica';
-  app.innerHTML = `<section class="field"><div class="wrap two home"><div class="stackv"><h1>${head}</h1>
+  const p = S.plan!, left = Math.max(0, p.target - p.done), next = cardsToday(1)[0], g = S.games.find(x => x.id === p.review), n = streak(S.days, dayStr());
+  // Ordre: el repàs per escalfar, exercicis, aprendre, la partida pròpia, practicar i l'objectiu.
+  const extra = (k: string) => p.extras.map((x, i) => ({ x, i })).filter(({ x }) => grup(x) === k).map(({ x, i }) => ({ on: x.done, act: `data-x="extra:${i}"`, t: EXTRA[x.type], sub: x.name, min: x.min ?? 5, head: x.type === 'escola' ? 'Ara, una lliçó de l’escola' : `Ara, ${EXTRA[x.type].toLowerCase()}`, go: x.type === 'repas' ? 'Comença el repàs' : x.type === 'escola' || x.type === 'llico' ? 'Comença la lliçó' : 'Comença la pràctica' }));
+  const items = [...extra('repas'),
+    { on: p.done >= p.target, act: `data-a="train" ${next ? '' : 'disabled'}`, t: 'Exercicis per als teus punts febles', sub: p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap', min: p.target, head: `Avui et ${left === 1 ? 'toca 1 exercici' : `toquen ${left} exercicis`}`, go: 'Comença' },
+    ...(p.min === 30 ? extra('apren') : []),
+    ...(g ? [{ on: p.reviewed, act: 'data-a="review"', t: `Repassa la partida contra ${g.opp}`, sub: `${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.`, min: 5, head: 'Ara, repassa una partida', go: 'Repassa la partida' }] : []),
+    ...(p.min === 30 ? [] : extra('apren')), ...extra('practica'),
+    ...(p.min === 10 ? [] : [{ on: p.habitDone, act: `data-a="habit" aria-pressed="${p.habitDone}"`, t: 'Objectiu per a la pròxima partida', sub: `${p.habit} Marca-ho quan ho hagis fet.`, min: 2, head: 'Et queda posar-ho en pràctica', go: '' }])];
+  const ara = items.find(x => !x.on), fetes = items.filter(x => x.on).length;
+  app.innerHTML = `<section class="field"><div class="wrap two home"><div class="stackv"><h1>${p.complete || !ara ? 'Feina feta per avui' : ara.head}</h1>
   ${path(p.done, p.target)}<p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.`}</p>
-  <div class="row">${left && next ? '<button data-a="train">Comença</button>' : toReview ? '<button data-a="review">Repassa la partida</button>' : x && !x.done ? '<button data-x="extra">Comença la pràctica</button>' : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p>${lastWeek(S.days, dayStr())}</div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
-  <section class="wrap stackv">${weekRow()}<h2>Pla de ${p.short ? 10 : 20} minuts</h2><ul class="list">
-  <li><button class="item" data-a="train" ${next ? '' : 'disabled'}>${tick(p.done >= p.target)}<span><b>Exercicis per als teus punts febles</b><span class="mut">${p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap'}</span></span><span class="num">${p.short ? 5 : 8} min</span></button></li>
-  ${g ? `<li><button class="item" data-a="review">${tick(p.reviewed)}<span><b>Repassa la partida contra ${esc(g.opp)}</b><span class="mut">${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.</span></span><span class="num">5 min</span></button></li>` : ''}
-  ${x ? `<li><button class="item" data-x="extra">${tick(x.done)}<span><b>${EXTRA[x.type]}</b><span class="mut">${esc(x.name)}</span></span><span class="num">5 min</span></button></li>` : ''}
-  ${p.short ? '' : `<li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li>`}</ul>${p.short ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 7 && (!S.saved || S.saved < addDays(dayStr(), -30)) ? '<p class="mut small">El teu progrés només és en aquest dispositiu. <a href="#configuracio">Fes-ne una còpia</a> per no perdre’l.</p>' : ''}</section>`;
+  <div class="row">${!p.complete && ara?.go ? `<button ${ara.act}>${ara.go}</button>` : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p>${lastWeek(S.days, dayStr())}</div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
+  <section class="wrap stackv">${weekRow()}<div><h2>Pla de ${p.min} minuts</h2><p class="mut small">${fetes} de ${items.length} activitats fetes</p></div><ul class="list">${items.map(x => `<li><button class="item" ${x.act}><span class="tick ${x.on ? 'on' : ''}">${x.on ? '✓' : ''}</span><span><b>${esc(x.t)}</b><span class="mut">${esc(x.sub)}</span></span><span class="num">${x.min} min</span></button></li>`).join('')}</ul>${p.min === 10 ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 7 && (!S.saved || S.saved < addDays(dayStr(), -30)) ? '<p class="mut small">El teu progrés només és en aquest dispositiu. <a href="#configuracio">Fes-ne una còpia</a> per no perdre’l.</p>' : ''}</section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
 }
 
@@ -420,7 +426,7 @@ function configuracio() {
   <section class="stackv"><h2>Aspecte</h2><div class="row tabs">${(Object.keys(TEMES) as Tema[]).map(k => `<button data-x="tema:${k}" aria-pressed="${(S.prefs.theme ?? 'auto') === k}">${TEMES[k]}</button>`).join('')}</div>
   <h3>Color del tauler</h3><div class="boards">${(Object.keys(TAULERS) as Tauler[]).map(k => `<button data-x="tauler:${k}" aria-pressed="${(S.prefs.board ?? 'granat') === k}"><span data-board="${k}"></span>${TAULERS[k]}</button>`).join('')}</div>
   <h3>Sons de les jugades</h3><div class="row tabs"><button data-x="so:no" aria-pressed="${!S.prefs.sound}">Sense so</button><button data-x="so:si" aria-pressed="${!!S.prefs.sound}">Amb so</button></div></section>
-  <section class="stackv"><h2>Pla diari</h2><div class="row tabs"><button data-x="pla:curt" aria-pressed="${S.prefs.plan === 'curt'}">10 minuts</button><button data-x="pla:complet" aria-pressed="${S.prefs.plan === 'complet'}">20 minuts</button></div><p class="mut">${S.prefs.plan === 'curt' ? 'Cinc exercicis i una partida per repassar.' : 'Vuit exercicis, una partida per repassar, una pràctica (lliçó, obertura o final) i un objectiu.'}${S.plan?.complete ? ' El pla d’avui ja està fet: si canvies, es notarà demà.' : ''}</p></section>
+  <section class="stackv"><h2>Pla diari</h2><div class="row tabs">${(['curt', 'complet', 'llarg'] as const).map(k => `<button data-x="pla:${k}" aria-pressed="${S.prefs.plan === k}">${MINUTS[k]} minuts</button>`).join('')}</div><p class="mut">${EXPLICA[S.prefs.plan]}${S.plan?.complete ? ' El pla d’avui ja està fet: si canvies, es notarà demà.' : ''}</p></section>
   ${S.demo ? '' : `<section class="stackv"><h2>Importa partides en PGN</h2><p>Si la sincronització falla, descarrega les partides des del teu arxiu de Chess.com i obre aquí el fitxer.</p><label class="file" for="pgnf"><input id="pgnf" type="file" accept=".pgn,.txt"><span>Tria un fitxer PGN</span></label><label for="pgnt">O enganxa el text<textarea id="pgnt" rows="4"></textarea></label><div><button class="alt" data-a="pgn">Importa el text</button></div><p id="pgnm" role="status"></p></section>`}
   <section class="stackv"><h2>Còpia de seguretat</h2><p>Les dades només són en aquest navegador. Fes-ne una còpia per passar-les a un altre dispositiu.</p><div class="row"><button data-a="export">Descarrega la còpia</button></div><label class="file" for="imp"><input id="imp" type="file" accept=".json"><span>Restaura una còpia</span></label><p id="impm" role="status"></p></section>
   <p class="mut small">Programari lliure (GPL-3.0). Anàlisi amb Stockfish 19. Problemes de la base pública de Lichess (CC0). No està afiliada a Chess.com. Només analitza partides acabades.</p></div>`;
