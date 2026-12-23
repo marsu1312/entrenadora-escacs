@@ -14,6 +14,8 @@ Els problemes surten de la base pública de Lichess (CC0), a través de la [most
 
 A les partides analitzades, `src/comenta.ts` destaca les jugades bones i els errors del rival, i explica qualsevol jugada a petició.
 
+**Lliçons d'obertures:** el contingut és a `src/cursos.ts`. `node scripts/comprova-cursos.ts` comprova amb el motor que cap lliçó ensenyi una jugada dolenta.
+
 **Límits:** els noms de les obertures són en anglès, com a Chess.com. Les explicacions surten de les variants del motor i del recompte de material.
 
 Llicència GPL-3.0, la mateixa de Stockfish i Chessground.

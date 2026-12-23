@@ -1,0 +1,87 @@
+import { Chess } from 'chess.js';
+import { catalan } from './core.ts';
+import { courseOf, CURSOS, type Curs, type Mark } from './cursos.ts';
+import { $, app, board, esc, go, kv, S, X } from './main.ts';
+import { devs, pantalles, startGame } from './pantalles.ts';
+
+const PARTS = ['Idea', 'Jugades', 'Pla', 'Alerta', 'Repte'];
+interface Lesson { c: Curs; part: number; i: number; note: string; show: boolean; tried: number[]; solved: string; ok: number; missed: boolean; t: number }
+let C: Lesson | null = null, tick = 0;
+const cat = (s: string) => esc(catalan(s)), own = (c: Curs, i: number) => i % 2 === (c.side === 'white' ? 0 : 1);
+const at = (sans: string[]) => { const c = new Chess(); for (const s of sans) c.move(s); return c; };
+const upTo = (c: Curs, n: number) => at(c.steps.slice(0, n).map(s => s[0]));
+const shapes = (m: Mark[], brush = 'green') => m.map(x => (x.length > 2 ? { orig: x.slice(0, 2), dest: x.slice(2, 4), brush } : { orig: x, brush })) as any[];
+
+/* ---------- Llista ---------- */
+function list() {
+  const n = new Map<Curs, { n: number; pts: number }>();
+  for (const g of S.games) { const c = courseOf(g); if (c) { const o = n.get(c) ?? { n: 0, pts: 0 }; o.n++; o.pts += g.result === 'win' ? 1 : g.result === 'draw' ? 0.5 : 0; n.set(c, o); } }
+  const mine = [...n].sort((a, b) => b[1].n - a[1].n).map(x => x[0]), rest = CURSOS.filter(c => !n.has(c));
+  const row = (c: Curs) => { const p = n.get(c), d = S.courses[c.id]; return `<li><button class="item" data-x="curs:${c.id}"><span class="tick ${d ? 'on' : ''}">${d ? '✓' : ''}</span><span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}</span></span><span class="small">${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
+  const block = (t: string, l: Curs[]) => (l.length ? `<section class="stackv" style="gap:2px"><h2>${t}</h2><ul class="list">${l.map(row).join('')}</ul></section>` : '');
+  app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Entén les obertures</h1><p class="mut">Lliçons curtes per saber què busca cada obertura, no només quines jugades té. Es fan movent les peces.</p></div>${block('Les que jugues', mine)}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}</div>`;
+}
+
+/* ---------- Lliçó ---------- */
+const open = (c: Curs, part = 0) => { C = { c, part, i: 0, note: '', show: false, tried: [], solved: '', ok: 0, missed: false, t: ++tick }; if (part === 1 && !own(c, 0)) C.i = 1; };
+function lesson() {
+  const s = C!, { c } = s; let fen = '', last: string | undefined, marks: any[] = [], play: ((u: string) => void) | undefined, body = '', row = '';
+  const next = (t: string, a = 'seg') => `<button data-x="${a}">${t}</button>`, back = '<button class="alt" data-x="enrere">Enrere</button>';
+  if (s.part === 0) {
+    fen = upTo(c, c.view ?? c.steps.length).fen(); marks = shapes(c.marks);
+    body = `<h1 style="font-size:calc(30px*var(--k))">${esc(c.name)}</h1><div class="say"><p>${esc(c.idea)}</p></div><p><b>Què busques.</b> ${esc(c.goal)}</p><p><b>Com es juga.</b> ${esc(c.style)}</p>`; row = next('Comença a jugar-la');
+  } else if (s.part === 1) {
+    const g = upTo(c, s.i), h = g.history({ verbose: true }), end = s.i >= c.steps.length, mine = !end && own(c, s.i), ask = mine ? c.steps[s.i][2] : '';
+    fen = g.fen(); last = h.at(-1)?.lan;
+    // El comentari de la teva jugada i el de la resposta es llegeixen junts.
+    const a = own(c, s.i - 1) ? s.i - 1 : s.i - 2, say = (k: number) => (k >= 0 && k < s.i ? `<p><b class="${own(c, k) ? 'good' : ''}">${own(c, k) ? '' : 'El rival: '}${cat(c.steps[k][0])}.</b> ${esc(c.steps[k][1])}</p>` : '');
+    body = `<div class="say" aria-live="polite">${s.note ? `<p>${s.note}</p>` : say(a) + (a + 1 < s.i ? say(a + 1) : '')}${mine ? `<p><b>Et toca.</b> ${esc(ask ?? '')}</p>` : end ? '<p><b>Ja tens la posició bàsica.</b> Ara, què s’hi fa?</p>' : ''}</div>`;
+    row = (end ? next('Mira el pla') : mine ? '<button class="alt" data-x="mostra">Mostra-me-la</button>' : '') + (s.i > (own(c, 0) ? 0 : 1) ? back : '');
+    if (mine) { play = move; if (s.show) { const m = g.move(c.steps[s.i][0]); marks = shapes([m.lan]); } }
+  } else if (s.part < 4) {
+    const l = s.part === 2 ? c.plans : c.care, extra = s.part === 3 && s.i === l.length, p = l[s.i]; fen = upTo(c, p?.view ?? c.steps.length).fen(); if (p) marks = shapes(p.marks, s.part === 2 ? 'green' : 'red');
+    body = `<div class="say" aria-live="polite">${extra ? `<h3>Si el rival fa una altra cosa</h3>${c.others.map(([t, x]) => `<p><b>${esc(t)}.</b> ${esc(x)}</p>`).join('')}` : `<p class="small mut">${s.part === 2 ? 'El teu pla' : 'Vigila'}, ${s.i + 1} de ${l.length}</p><h3>${esc(p.t)}</h3><p>${esc(p.x)}</p>`}</div>`;
+    row = next(s.i + 1 < l.length + (s.part === 3 ? 1 : 0) ? 'Següent' : s.part === 2 ? 'Amb què he de vigilar?' : 'Fes el repte') + (s.i ? back : '');
+  } else if (s.i < c.quiz.length) {
+    const q = c.quiz[s.i], g = at(q.line.split(' ')); if (s.solved && q.ok) g.move(s.solved); fen = g.fen(); last = g.history({ verbose: true }).at(-1)?.lan; if (s.solved) marks = shapes(q.marks ?? []);
+    body = `<div class="say" aria-live="polite"><p class="small mut">Repte ${s.i + 1} de ${c.quiz.length}</p>${s.solved ? `<h3 class="good">${q.ok ? cat(s.solved) : esc(s.solved)}</h3><p>${esc(q.why)}</p>` : `<p><b>${esc(q.q)}</b></p>${s.note ? `<p>${s.note}</p>` : ''}`}</div>${!s.solved && q.opts ? `<div class="stackv" style="gap:8px">${q.opts.map((o, i) => `<button class="alt" data-x="tria:${i}" ${s.tried.includes(i) ? 'disabled' : ''}>${esc(o)}</button>`).join('')}</div>` : ''}`;
+    row = s.solved ? next(s.i + 1 < c.quiz.length ? 'Següent' : 'Acaba la lliçó') : q.ok ? '<button class="alt" data-x="mostra">Mostra la resposta</button>' : ''; if (!s.solved && q.ok) play = answer;
+  } else {
+    fen = upTo(c, c.view ?? c.steps.length).fen(); marks = shapes(c.marks); const dv = devs().some(d => { const g = S.games.find(x => x.id === d.game); return g && courseOf(g) === c; });
+    body = `<h1 style="font-size:calc(30px*var(--k))">Ja saps què busques</h1><div class="say"><h3>${esc(c.name)} en una frase</h3><p>${esc(c.sum)}</p></div><p>${s.ok} de ${c.quiz.length} reptes encertats a la primera.</p>`;
+    row = `<button data-x="provala">Juga-la contra el motor</button>${dv ? '<button class="alt" data-x="vista:obertures">Practica on et desvies</button>' : ''}<button class="alt" data-x="llicons">Més obertures</button>`;
+  }
+  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv">${body}<div class="row">${row}</div><div class="moments parts" role="group" aria-label="Parts de la lliçó">${PARTS.map((p, i) => `<button data-x="apartat:${i}" aria-pressed="${i === s.part}">${p}</button>`).join('')}</div></div></div>`;
+  const b = board($('#b'), fen, { side: c.side, last, play }); if (marks.length) b.setAutoShapes(marks);
+}
+const alive = (s: Lesson, t: number) => C === s && s.t === t && S.view === 'formacio';
+function move(u: string) {
+  const s = C!, { c } = s, g = upTo(c, s.i), m = g.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  if (m.san !== c.steps[s.i][0]) { s.note = `<b>${cat(m.san)}</b> no és la jugada d’aquesta lliçó. Mira la fletxa i torna-ho a provar.`; s.show = true; return lesson(); }
+  s.i++; s.note = ''; s.show = false; const t = s.t = ++tick; lesson();
+  if (s.i < c.steps.length) setTimeout(() => { if (alive(s, t)) { s.i++; lesson(); } }, 700);
+}
+function answer(u: string) {
+  const s = C!, q = s.c.quiz[s.i], m = at(q.line.split(' ')).move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
+  if (q.ok!.includes(m.san)) { s.solved = m.san; if (!s.missed) s.ok++; } else { s.missed = true; s.note = `<b>${cat(m.san)}</b> no és la que busquem aquí. Pensa en la idea de l’obertura i torna-ho a provar.`; }
+  lesson();
+}
+function formacio() { if (C) lesson(); else list(); }
+
+queueMicrotask(() => {
+  pantalles.formacio = formacio;
+  Object.assign(X, {
+    llicons: () => { C = null; go('formacio'); formacio(); scrollTo(0, 0); },
+    curs: (id: string) => { open(CURSOS.find(c => c.id === id)!); if (S.view === 'formacio') lesson(); else go('formacio'); scrollTo(0, 0); },
+    apartat: (n: string) => { open(C!.c, +n); lesson(); },
+    mostra: () => { const s = C!; if (s.part === 1) s.show = true; else { s.missed = true; s.solved = s.c.quiz[s.i].ok![0]; } lesson(); },
+    tria: (n: string) => { const s = C!, q = s.c.quiz[s.i]; if (+n === q.good) { s.solved = q.opts![+n]; if (!s.missed) s.ok++; } else { s.missed = true; s.tried.push(+n); s.note = 'No és aquesta. Torna-ho a provar.'; } lesson(); },
+    seg: () => {
+      const s = C!, { c } = s, n = s.part === 2 ? c.plans.length : s.part === 3 ? c.care.length + 1 : s.part === 4 ? c.quiz.length + 1 : 0;
+      if (s.i + 1 < n) { s.i++; s.note = s.solved = ''; s.tried = []; s.missed = false; if (s.part === 4 && s.i === c.quiz.length) { S.courses[c.id] = (S.courses[c.id] ?? 0) + 1; kv('cursos', S.courses); } } else open(c, s.part + 1);
+      lesson(); scrollTo(0, 0);
+    },
+    enrere: () => { const s = C!; s.t = ++tick; s.note = ''; s.show = false; if (s.part === 1) { let i = s.i - 1; while (i > 0 && !own(s.c, i)) i--; s.i = own(s.c, i) ? i : i + 1; } else s.i--; lesson(); },
+    provala: () => { const { c } = C!; startGame({ fen: upTo(c, c.steps.length).fen(), side: c.side, back: 'formacio', title: c.name, tip: c.sum }); },
+  });
+});

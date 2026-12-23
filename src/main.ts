@@ -16,6 +16,7 @@ import { mainReason, REASON, type Reason } from './setmana.ts';
 import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
 import { dailyExtra, hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
+import './formacio.ts';
 import { keepAwake, offline } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
@@ -33,7 +34,7 @@ export const S = {
   user: '', demo: false, db: null as DB | null, games: [] as Game[], an: new Map<string, Analysis>(), cards: new Map<string, Card>(), attempts: [] as Attempt[],
   plan: null as DayPlan | null, days: [] as string[], months: [] as string[], limit: BATCH, lastSync: 0, bad: new Set<string>(),
   syncing: false, paused: false, running: false, msg: '', progress: '', view: 'avui', gameId: '', at: 0, focus: '', sess: null as Sess | null, cls: '', shown: 40,
-  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', prefs: { size: 'normal', plan: 'complet' } as Prefs,
+  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
 };
 const SCALE: Record<Prefs['size'], number> = { normal: 1, gran: 1.18, 'molt-gran': 1.35 };
 function applySize() { const r = document.documentElement; r.style.setProperty('--k', String(SCALE[S.prefs.size] ?? 1)); r.toggleAttribute('data-big', S.prefs.size !== 'normal'); }
@@ -48,7 +49,7 @@ async function load(user: string) {
   S.games = (await db.all<Game>('games')).map(x => x[1]); (await db.all<Analysis>('analyses')).forEach(([k, v]) => S.an.set(k, v)); (await db.all<Card>('cards')).forEach(([k, v]) => S.cards.set(k, v));
   const m = new Map(await db.all<any>('kv'));
   S.attempts = m.get('attempts') ?? []; S.plan = m.get('plan') ?? null; S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
-  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
+  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
   if (demo && !S.games.length) {
     const d = (await import('./demo.json')).default as unknown as { games: Game[]; analyses: Analysis[]; cards: Card[] }, now = Date.now() / 1000;
     await addGames(d.games.map(g => ({ ...g, endTime: now + g.endTime })));
@@ -210,7 +211,7 @@ export function render(soft = false) {
   status(); if (soft && !['avui', 'partides', 'diagnostic', 'progres'].includes(S.view)) return;
   cg?.destroy(); cg = null;
   $('#top').innerHTML = S.user ? `<div><b>Entrenadora d’escacs</b><a href="#configuracio">${S.demo ? 'Exemple' : esc(S.user)} · Configuració</a></div>` : '';
-  $('#nav').innerHTML = S.user ? NAV.map(([k, n]) => `<a href="#${k}" ${k === S.view || (k === 'partides' && S.view === 'partida') || (k === 'entrena' && ['joc', 'obertures', 'finals'].includes(S.view)) || (k === 'progres' && S.view === 'setmana') ? 'aria-current="page"' : ''}>${n}</a>`).join('') : '';
+  $('#nav').innerHTML = S.user ? NAV.map(([k, n]) => `<a href="#${k}" ${k === S.view || (k === 'partides' && S.view === 'partida') || (k === 'entrena' && ['joc', 'obertures', 'finals', 'formacio'].includes(S.view)) || (k === 'progres' && S.view === 'setmana') ? 'aria-current="page"' : ''}>${n}</a>`).join('') : '';
   if (!S.user) return welcome();
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
 }
@@ -339,7 +340,7 @@ function diagnostic() {
   const top = weak.slice(0, 3), max = top[0]?.cost || 1;
   app.innerHTML = `<div class="wrap stackv"><h1>${top.length ? 'Què et fa perdre més' : 'Encara no hi ha prou dades'}</h1><p class="mut">${top.length ? `Basat en ${S.an.size} partides analitzades. La barra compara el pes estimat de cada punt feble; poden coincidir en els mateixos errors.` : S.an.size < MIN_GAMES ? `Calen almenys ${MIN_GAMES} partides analitzades; en tinc ${S.an.size}.` : `En ${S.an.size} partides no hi ha cap patró prou repetit. És millor no treure’n conclusions.`}</p>
   <div>${top.map(w => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p>${esc(w.stat)}</p><p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button data-w="${esc(w.id)}">Entrena-ho</button>${w.refs.map(r => `<button class="alt" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `, jugada ${(r.ply >> 1) + 1}` : ''}</button>`).join('')}</div></section>`).join('')}</div>
-  ${reasonsBlock()}<h2>Obertures</h2><p><a href="#obertures">Practica on et desvies</a></p><div class="scroll"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(o.name)}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
+  ${reasonsBlock()}<h2>Obertures</h2><p><a href="#formacio">Entén les teves obertures</a> · <a href="#obertures">Practica on et desvies</a></p><div class="scroll"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(o.name)}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 interface Pt { x: string; y: number }
 function chart(id: string, title: string, pts: Pt[], fmt: (n: number) => string, zero = false) {

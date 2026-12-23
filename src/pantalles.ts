@@ -4,6 +4,7 @@ import { deviations, extraType, type Deviation, type Drill } from './obertures.t
 import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
+import { courseOf, CURSOS } from './cursos.ts';
 import { compare, KIND, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
 import type { Card, Extra, Game, Line } from './types.ts';
@@ -23,7 +24,8 @@ export function hub() {
   app.innerHTML = `<div class="wrap stackv"><h1>Què vols entrenar?</h1><ul class="list">
   ${item('data-a="train"', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'exercici pendent' : 'exercicis pendents'} de les teves partides, amb alguns problemes nous.` : 'Problemes nous triats pels teus punts febles.')}
   ${item('data-x="problemes"', 'Problemes', `Deu problemes al teu nivell (${S.level || startLevel(elo())}).${weak[0] && FOCUS[weak[0].id] ? ' La majoria, del que més et costa.' : ''}`)}
-  ${item('data-x="vista:obertures"', 'Obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'} del bon camí.` : 'Quan hi hagi partides analitzades, veuràs on et desvies.')}
+  ${item('data-x="llicons"', 'Entén les obertures', `La idea i el pla de cada una, movent les peces. ${Object.keys(S.courses).length} de ${CURSOS.length} lliçons fetes.`)}
+  ${item('data-x="vista:obertures"', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'} del bon camí.` : 'Quan hi hagi partides analitzades, veuràs on et desvies.')}
   ${item('data-x="vista:finals"', 'Finals bàsics', `${ok} de ${FINALS.length} superats.`)}
   ${item('data-x="partida"', 'Partida contra el motor', 'Des del començament, al nivell que triïs.')}</ul></div>`;
 }
@@ -89,13 +91,14 @@ function finals() {
 
 /* ---------- Obertures ---------- */
 let D: { d: Deviation; i: number; chess: Chess; note: string; failed: boolean; done: boolean; busy: boolean; plan: boolean } | null = null;
-const devs = () => deviations(S.games, S.an).filter(d => !S.drills[d.id]?.skip);
+export const devs = () => deviations(S.games, S.an).filter(d => !S.drills[d.id]?.skip);
 const saveDrill = (id: string, x: Drill) => { S.drills[id] = x; kv('obertures', S.drills); };
+const lessonLink = (d: Deviation) => { const g = S.games.find(x => x.id === d.game), c = g && courseOf(g); return c ? `<div><button class="link" data-x="curs:${c.id}">Entén la idea de l’obertura</button></div>` : ''; };
 function obertures() {
   if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${d.opening} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
   const count = (k: Deviation[]) => S.games.filter(g => g.opening === k[0].opening && g.color === k[0].color).length;
-  app.innerHTML = `<div class="wrap stackv"><h1>Obertures</h1><p class="mut">${l.length ? 'La primera jugada de cada partida on perds terreny. Practica-la des del començament fins que et surti sola.' : S.an.size ? 'No he trobat cap desviació important a les teves obertures.' : 'Encara no hi ha partides analitzades.'}</p>
-  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p><ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Hi perds uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
+  app.innerHTML = `<div class="wrap stackv"><h1>Practica les obertures</h1><p class="mut">${l.length ? 'La primera jugada de cada partida on perds terreny. Practica-la des del començament fins que et surti sola.' : S.an.size ? 'No he trobat cap desviació important a les teves obertures.' : 'Encara no hi ha partides analitzades.'}</p>
+  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Hi perds uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
 }
 /** Juga sol les respostes del rival fins que torna a tocar a la persona. */
 function advance() { const x = D!; while (x.i < x.d.line.length && x.chess.turn() !== (x.d.color === 'white' ? 'w' : 'b')) playUci(x.chess, x.d.line[x.i++]); }
