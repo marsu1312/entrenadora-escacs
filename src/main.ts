@@ -24,7 +24,7 @@ import { acabat, actualitza, barreja, EXPLICA, grup, MINUTS } from './pla.ts';
 import type { Memoria } from './domini.ts';
 import { LLICONS } from './escola.ts';
 import { nom } from './noms.ts';
-import { piece, changed, ICON, lastWeek, look, marks, path, play, TAULERS, TEMES, type Tauler, type Tema } from './aspecte.ts';
+import { LOGO, changed, ICON, lastWeek, look, marks, path, play, TAULERS, TEMES, type Tauler, type Tema } from './aspecte.ts';
 import { keepAwake, keepData, offline, watchVersion } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
@@ -235,7 +235,7 @@ export function status() {
 /** A les pantalles interiors, el títol deixa lloc al botó de tornar: a la pantalla d'inici del mòbil no n'hi ha cap altre. */
 function header() {
   const back = ['joc', 'obertures', 'finals', 'formacio', 'linia', 'escola', 'repas', 'partida', 'setmana', 'configuracio'].includes(S.view) || (S.view === 'entrena' && S.sess);
-  $('#top').innerHTML = S.user ? `<div>${back ? `<button class="back" data-a="back">${ICON.ant}Torna</button>` : `<b class="marca">${piece('n')}Entrenadora d’escacs</b>`}${S.view === 'configuracio' ? '' : `<a class="ajust" href="#configuracio" aria-label="Configuració">${ICON.ajusta}</a>`}</div>` : '';
+  $('#top').innerHTML = S.user ? `<div>${back ? `<button class="back" data-a="back">${ICON.ant}Torna</button>` : `<b class="marca">${LOGO}Gàmbit</b>`}${S.view === 'configuracio' ? '' : `<a class="ajust" href="#configuracio" aria-label="Configuració">${ICON.ajusta}</a>`}</div>` : '';
 }
 let from = 'partides';
 function goBack() {
@@ -253,13 +253,14 @@ export function render(soft = false) {
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
 }
 function welcome() {
-  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo un entrenament curt per a cada dia.</p>
+  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><b class="marca gran">${LOGO}Gàmbit</b><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo un entrenament curt per a cada dia.</p>
   <form id="login" class="stackv"><label for="user">El teu usuari de Chess.com<input id="user" required maxlength="40" pattern="[A-Za-z0-9_\\-]+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><div class="row"><button>Comença</button><button type="button" class="alt" data-a="demo">Prova-ho amb exemples</button></div></form>
-  <p class="mut small">Només cal el nom públic, mai la contrasenya. Tot es desa en aquest navegador.</p></div><div class="board" id="b"></div></div></section>`;
+  <p class="mut small">Només cal el nom públic, mai la contrasenya. Tot es desa en aquest navegador.</p><div class="row"><span class="small">Ja en tens una còpia?</span><label class="file" for="imp"><input id="imp" type="file" accept=".json"><span>Restaura-la</span></label></div><p id="impm" role="status"></p></div><div class="board" id="b"></div></div></section>`;
   board($('#b'), 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R w KQkq - 1 5', { side: 'white', last: 'g8f6' });
+  $<HTMLInputElement>('#imp').onchange = async e => { const x = (e.target as HTMLInputElement).files?.[0]; if (x) restore(await x.text()); };
   $('#login').onsubmit = e => { e.preventDefault(); open($<HTMLInputElement>('#user').value.trim()); };
 }
-async function open(u: string) { if (!u || (u.toLowerCase() === DEMO)) u = DEMO; app.innerHTML = `<div class="carrega">${piece('n')}<p>Carregant…</p></div>`; await load(u); go('avui'); if (!S.demo) { if (Date.now() - S.lastSync > 18e5) doSync(); else runAnalysis(); } }
+async function open(u: string) { if (!u || (u.toLowerCase() === DEMO)) u = DEMO; app.innerHTML = `<div class="carrega">${LOGO}<p>Carregant…</p></div>`; await load(u); go('avui'); if (!S.demo) { if (Date.now() - S.lastSync > 18e5) doSync(); else runAnalysis(); } }
 function empty() {
   app.innerHTML = `<div class="wrap stackv"><h1>${S.syncing ? 'Estic baixant les teves partides' : S.games.length ? 'Estic buscant els teus errors' : 'Encara no hi ha partides'}</h1><p>${S.games.length ? 'Quan acabi la primera partida et podré proposar exercicis. Deixa la pàgina oberta.' : S.syncing ? 'Trigarà uns segons: demano els mesos d’un en un.' : 'Torna a sincronitzar o importa un fitxer PGN des de Configuració.'}</p>${S.syncing || S.games.length ? '' : '<div class="row"><button data-a="sync">Sincronitza</button><a class="btn alt" href="#configuracio">Importa un PGN</a></div>'}</div>`;
 }
@@ -429,7 +430,7 @@ function configuracio() {
   <h3>Color del tauler</h3><div class="boards">${(Object.keys(TAULERS) as Tauler[]).map(k => `<button data-x="tauler:${k}" aria-pressed="${(S.prefs.board ?? 'granat') === k}"><span data-board="${k}"></span>${TAULERS[k]}</button>`).join('')}</div>
   <h3>Sons de les jugades</h3><div class="row tabs"><button data-x="so:no" aria-pressed="${!S.prefs.sound}">Sense so</button><button data-x="so:si" aria-pressed="${!!S.prefs.sound}">Amb so</button></div></section>
   ${S.demo ? '' : `<section class="stackv"><h2>Importa partides en PGN</h2><p>Si la sincronització falla, descarrega les partides des del teu arxiu de Chess.com i obre aquí el fitxer.</p><label class="file" for="pgnf"><input id="pgnf" type="file" accept=".pgn,.txt"><span>Tria un fitxer PGN</span></label><label for="pgnt">O enganxa el text<textarea id="pgnt" rows="4"></textarea></label><div><button class="alt" data-a="pgn">Importa el text</button></div><p id="pgnm" role="status"></p></section>`}
-  <section class="stackv"><h2>Còpia de seguretat</h2><p class="mut small">Les dades només són en aquest navegador. Fes-ne una còpia per passar-les a un altre dispositiu.</p><div class="row"><button data-a="export">Descarrega la còpia</button><label class="file" for="imp"><input id="imp" type="file" accept=".json"><span>Restaura una còpia</span></label></div><p id="impm" role="status"></p></section>
+  <section class="stackv"><h2>Còpia de seguretat</h2><p class="mut small">Les dades només són en aquest navegador. Fes-ne una còpia per passar-les a un altre dispositiu.</p><div class="row"><button data-a="export">Desa una còpia</button><label class="file" for="imp"><input id="imp" type="file" accept=".json"><span>Restaura una còpia</span></label></div><p id="impm" role="status"></p></section>
   <p class="mut small">Programari lliure (GPL-3.0). Anàlisi amb Stockfish 19. Problemes de la base pública de Lichess (CC0). No està afiliada a Chess.com. Només analitza partides acabades.</p></div>`;
   const f = document.querySelector<HTMLInputElement>('#pgnf'); if (f) f.onchange = async () => f.files?.[0] && importPgn(await f.files[0].text());
   $<HTMLInputElement>('#imp').onchange = async e => { const x = (e.target as HTMLInputElement).files?.[0]; if (x) restore(await x.text()); };
@@ -441,7 +442,12 @@ async function importPgn(t: string) {
 async function backup() {
   const d: Record<string, unknown> = { app: 'entrenadora-escacs', version: 1, user: S.user };
   for (const s of STORES) d[s] = await S.db!.all(s);
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' })); a.download = `entrenadora-${S.user}-${dayStr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); S.saved = dayStr(); kv('copia', S.saved);
+  const f = new File([JSON.stringify(d)], `gambit-${S.user}-${dayStr()}.json`, { type: 'application/json' });
+  // Al mòbil, el menú de compartir permet desar-la a Fitxers; des de la pantalla d'inici, la descàrrega normal pot no funcionar.
+  let fet = false;
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); fet = true; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
+  if (!fet) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+  S.saved = dayStr(); kv('copia', S.saved);
 }
 async function restore(t: string) {
   try {

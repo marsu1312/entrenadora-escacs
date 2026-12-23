@@ -84,3 +84,10 @@ button,.btn{border-radius:11px}button.alt,.btn.alt,.file span{box-shadow:none;ba
 .carrega{min-height:70vh;display:grid;place-content:center;justify-items:center;gap:14px;color:var(--mut)}.carrega .pc{width:84px;height:84px;padding:8px;border-radius:20px;background:var(--field)}
 .panell .item.pic{grid-template-columns:76px minmax(0,1fr) auto;padding:12px 0}.pic .mini-t{width:76px;border-radius:5px}.mini-t:not(.pocs) piece{transform:translateY(-4%) scale(1.04)}.pic .mut,.panell .item:has(.tick) .mut{font-size:calc(15px*var(--k));line-height:1.4;margin-top:2px}.pic .small{color:var(--mut)}section:not(.grup)>.list.panell{margin-top:10px}.weak>.list.panell{margin-top:0}
 .kpis>div{font-size:calc(15px*var(--k));line-height:1.35;overflow-wrap:anywhere}.kpis b{margin-bottom:4px}
+.marca .logo{width:28px;height:28px}.carrega .logo{width:72px;height:72px}.carrega .logo .g{stroke:var(--ink)}
+/* Obertura de l'app: la G entra girant, hi cau la corona i surt el nom. Només transform i opacity, perquè no s'encalli mentre carrega. */
+#obre{position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#6b1a27;color:#fbeee3;animation:obre-fi .28s ease-in 1.2s forwards}#obre>div{display:grid;justify-items:center;gap:18px}#obre b{font-size:44px;line-height:1.1;letter-spacing:-.02em;animation:obre-nom .4s cubic-bezier(.2,.8,.3,1) .55s both}
+#obre svg{display:block;width:136px;height:136px;overflow:visible}#obre svg path{transform-origin:256px 256px}#obre .g{animation:obre-g .5s cubic-bezier(.2,.8,.3,1) both}#obre .c{animation:obre-c .45s cubic-bezier(.3,1.5,.5,1) .3s both}
+@keyframes obre-g{from{opacity:0;transform:rotate(-140deg) scale(.8)}}@keyframes obre-c{from{opacity:0;transform:translateY(-150px)}}@keyframes obre-nom{from{opacity:0;transform:translateY(14px)}}@keyframes obre-fi{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#obre{display:none}}
+.marca.gran{font-size:calc(22px*var(--k))}.marca.gran .logo{width:34px;height:34px}

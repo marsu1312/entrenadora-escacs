@@ -1,4 +1,4 @@
-# Entrenadora d'escacs
+# Gàmbit
 
 App web en català que analitza les teves partides acabades de Chess.com amb Stockfish i en fa exercicis de diverses jugades, un diagnòstic, un pla diari i un resum setmanal. També té problemes públics, un entrenador d'obertures, finals bàsics i partides contra el motor. Funciona sense connexió. No té servidor: les dades es desen al navegador.
 

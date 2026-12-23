@@ -57,3 +57,6 @@ export function play(k: 'mou' | 'captura' | 'be' | 'mal') {
 export function changed(a: string, b: string) {
   const x = (f: string) => f.split(' ')[0].replace(/\d/g, n => '.'.repeat(+n)).replace(/\//g, ''), p = x(a), q = x(b); let n = 0; for (let i = 0; i < 64; i++) if (p[i] !== q[i]) n++; return n;
 }
+
+/** Logotip: la G de Gàmbit amb una corona a dins. */
+export const LOGO = `<svg class="logo" viewBox="60 60 392 392" aria-hidden="true"><path class="g" fill="none" stroke="#fbeee3" stroke-width="54" stroke-linejoin="round" d="M381.6 150.6A164 164 0 1 0 420 262H362"/><path class="c" fill="#f2b04c" stroke="#f2b04c" stroke-width="8" stroke-linejoin="round" d="M200 298l-20-84 42 32 34-60 34 60 42-32-20 84zM200 320h112v18H200z"/></svg>`;

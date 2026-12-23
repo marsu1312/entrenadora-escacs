@@ -28,6 +28,6 @@ export function watchVersion(found: () => void) {
 export function offline() {
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
   if (!('serviceWorker' in navigator)) return;
-  for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['apple-touch-icon', 'icona-192.png'], ['icon', 'icona-192.png']]) { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); }
+  for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['apple-touch-icon', 'gambit-180.png'], ['icon', 'gambit-192.png']]) { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); }
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

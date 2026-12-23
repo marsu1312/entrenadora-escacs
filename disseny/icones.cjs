@@ -1,0 +1,3 @@
+// Torna a generar les icones PNG a partir dels SVG: node disseny/icones.cjs
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
+(async () => { const b = await chromium.launch(); for (const [f, n, s] of [['icona', 'gambit-180', 180], ['icona', 'gambit-192', 192], ['icona', 'gambit-512', 512], ['icona-retallable', 'gambit-retallable-512', 512]]) { const p = await b.newPage({ viewport: { width: s, height: s } }); await p.setContent(`<style>body{margin:0}svg{display:block;width:${s}px;height:${s}px}</style>${fs.readFileSync(path.join(__dirname, f + '.svg'), 'utf8')}`); await p.screenshot({ path: path.join(__dirname, '../public', n + '.png') }); await p.close(); } await b.close(); })();
