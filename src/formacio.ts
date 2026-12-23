@@ -2,10 +2,10 @@ import { Chess } from 'chess.js';
 import { catalan } from './core.ts';
 import { courseOf, CURSOS, type Curs, type Mark } from './cursos.ts';
 import { $, app, board, esc, go, kv, S, X } from './main.ts';
-import { devs, pantalles, startGame } from './pantalles.ts';
+import { devs, lessonDone, pantalles, startGame } from './pantalles.ts';
 
 const PARTS = ['Idea', 'Jugades', 'Pla', 'Alerta', 'Repte'];
-interface Lesson { c: Curs; part: number; i: number; note: string; show: boolean; tried: number[]; solved: string; ok: number; missed: boolean; t: number }
+interface Lesson { c: Curs; part: number; i: number; note: string; show: boolean; tried: number[]; solved: string; ok: number; missed: boolean; t: number; counted?: boolean }
 let C: Lesson | null = null, tick = 0;
 const cat = (s: string) => esc(catalan(s)), own = (c: Curs, i: number) => i % 2 === (c.side === 'white' ? 0 : 1);
 const at = (sans: string[]) => { const c = new Chess(); for (const s of sans) c.move(s); return c; };
@@ -19,7 +19,7 @@ function list() {
   const mine = [...n].sort((a, b) => b[1].n - a[1].n).map(x => x[0]), rest = CURSOS.filter(c => !n.has(c));
   const row = (c: Curs) => { const p = n.get(c), d = S.courses[c.id]; return `<li><button class="item" data-x="curs:${c.id}"><span class="tick ${d ? 'on' : ''}">${d ? '✓' : ''}</span><span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}</span></span><span class="small">${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
   const block = (t: string, l: Curs[]) => (l.length ? `<section class="stackv" style="gap:2px"><h2>${t}</h2><ul class="list">${l.map(row).join('')}</ul></section>` : '');
-  app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Entén les obertures</h1><p class="mut">Lliçons curtes per saber què busca cada obertura, no només quines jugades té. Es fan movent les peces.</p></div>${block('Les que jugues', mine)}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}</div>`;
+  app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Entén les obertures</h1><p class="mut">Lliçons curtes per saber què busca cada obertura, no només quines jugades té. Es fan movent les peces, i acabar-ne una compta com a pràctica del pla diari.</p></div>${block('Les que jugues', mine)}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}</div>`;
 }
 
 /* ---------- Lliçó ---------- */
@@ -48,8 +48,8 @@ function lesson() {
     row = s.solved ? next(s.i + 1 < c.quiz.length ? 'Següent' : 'Acaba la lliçó') : q.ok ? '<button class="alt" data-x="mostra">Mostra la resposta</button>' : ''; if (!s.solved && q.ok) play = answer;
   } else {
     fen = upTo(c, c.view ?? c.steps.length).fen(); marks = shapes(c.marks); const dv = devs().some(d => { const g = S.games.find(x => x.id === d.game); return g && courseOf(g) === c; });
-    body = `<h1 style="font-size:calc(30px*var(--k))">Ja saps què busques</h1><div class="say"><h3>${esc(c.name)} en una frase</h3><p>${esc(c.sum)}</p></div><p>${s.ok} de ${c.quiz.length} reptes encertats a la primera.</p>`;
-    row = `<button data-x="provala">Juga-la contra el motor</button>${dv ? '<button class="alt" data-x="vista:obertures">Practica on et desvies</button>' : ''}<button class="alt" data-x="llicons">Més obertures</button>`;
+    body = `<h1 style="font-size:calc(30px*var(--k))">Ja saps què busques</h1><div class="say"><h3>${esc(c.name)} en una frase</h3><p>${esc(c.sum)}</p></div><p>${s.ok} de ${c.quiz.length} reptes encertats a la primera.${s.counted ? ' Compta com a pràctica d’avui.' : ''}</p>`;
+    row = `${s.counted ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}<button ${s.counted ? 'class="alt"' : ''} data-x="provala">Juga-la contra el motor</button>${dv ? '<button class="alt" data-x="vista:obertures">Practica on et desvies</button>' : ''}<button class="alt" data-x="llicons">Més obertures</button>`;
   }
   app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv">${body}<div class="row">${row}</div><div class="moments parts" role="group" aria-label="Parts de la lliçó">${PARTS.map((p, i) => `<button data-x="apartat:${i}" aria-pressed="${i === s.part}">${p}</button>`).join('')}</div></div></div>`;
   const b = board($('#b'), fen, { side: c.side, last, play }); if (marks.length) b.setAutoShapes(marks);
@@ -78,7 +78,7 @@ queueMicrotask(() => {
     tria: (n: string) => { const s = C!, q = s.c.quiz[s.i]; if (+n === q.good) { s.solved = q.opts![+n]; if (!s.missed) s.ok++; } else { s.missed = true; s.tried.push(+n); s.note = 'No és aquesta. Torna-ho a provar.'; } lesson(); },
     seg: () => {
       const s = C!, { c } = s, n = s.part === 2 ? c.plans.length : s.part === 3 ? c.care.length + 1 : s.part === 4 ? c.quiz.length + 1 : 0;
-      if (s.i + 1 < n) { s.i++; s.note = s.solved = ''; s.tried = []; s.missed = false; if (s.part === 4 && s.i === c.quiz.length) { S.courses[c.id] = (S.courses[c.id] ?? 0) + 1; kv('cursos', S.courses); } } else open(c, s.part + 1);
+      if (s.i + 1 < n) { s.i++; s.note = s.solved = ''; s.tried = []; s.missed = false; if (s.part === 4 && s.i === c.quiz.length) { S.courses[c.id] = (S.courses[c.id] ?? 0) + 1; kv('cursos', S.courses); s.counted = lessonDone(c.id, c.name); } } else open(c, s.part + 1);
       lesson(); scrollTo(0, 0);
     },
     enrere: () => { const s = C!; s.t = ++tick; s.note = ''; s.show = false; if (s.part === 1) { let i = s.i - 1; while (i > 0 && !own(s.c, i)) i--; s.i = own(s.c, i) ? i : i + 1; } else s.i--; lesson(); },

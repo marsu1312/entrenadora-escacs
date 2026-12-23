@@ -470,6 +470,11 @@ export function firstMoves(pgn: string, side: Color, n = 7): string {
   return t.filter((_, i) => i % 2 === (side === 'white' ? 0 : 1)).join(' ') + ' ';
 }
 const full = (g: { pgn: string; opening: string }) => decodeURIComponent(g.pgn.match(/\[ECOUrl "[^"]*\/openings\/([^"]*)"/)?.[1] ?? '').replace(/-/g, ' ') || g.opening;
+/** La lliçó pendent de l'obertura que més jugues. */
+export function nextCourse(games: { pgn: string; opening: string; color: Color }[], done: Record<string, number>): Curs | undefined {
+  const n = new Map<Curs, number>(); for (const g of games) { const c = courseOf(g); if (c && !done[c.id]) n.set(c, (n.get(c) ?? 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
 export function courseOf(g: { pgn: string; opening: string; color: Color }): Curs | undefined {
   const l = CURSOS.filter(c => c.side === g.color), name = full(g), m = firstMoves(g.pgn, g.color);
   return l.find(c => c.eco.test(name)) ?? l.find(c => c.plays?.test(m));

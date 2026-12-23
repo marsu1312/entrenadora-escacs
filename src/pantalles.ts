@@ -4,7 +4,7 @@ import { deviations, extraType, type Deviation, type Drill } from './obertures.t
 import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
-import { courseOf, CURSOS } from './cursos.ts';
+import { courseOf, CURSOS, nextCourse } from './cursos.ts';
 import { compare, KIND, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
 import type { Card, Extra, Game, Line } from './types.ts';
@@ -134,11 +134,18 @@ function drillEnd(x: NonNullable<typeof D>, u: string, ok: boolean) { playUci(x.
 
 /* ---------- Pràctica del dia ---------- */
 export function dailyExtra(): Extra | undefined {
-  const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], k = extraType(weak[0]?.id, t, !!d, true);
+  const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], l = nextCourse(S.games, S.courses), k = extraType(weak[0]?.id, t, !!(d || l), true);
+  if (k === 'obertura' && l) return { type: 'llico', id: l.id, name: l.name, done: false }; // primer entendre-la, després practicar-la
   return k === 'obertura' ? { type: k, id: d!.id, name: `${d!.opening}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
 }
 /** Compta haver-la acabat, encara que no surti bé. */
 function extraDone(type: Extra['type'], id: string) { const x = S.plan?.extra; if (x && !x.done && x.type === type && x.id === id && S.plan!.date === dayStr()) { x.done = true; planCheck(); } }
+
+/** Qualsevol lliçó acabada val com a pràctica del dia, també si el pla en proposava una altra. */
+export function lessonDone(id: string, name: string): boolean {
+  const p = S.plan; if (!p || p.date !== dayStr() || p.complete || p.extra?.done) return false;
+  p.extra = { type: 'llico', id, name, done: true }; planCheck(); return true;
+}
 
 /* ---------- Setmana ---------- */
 let which: 'passada' | 'actual' = 'passada';
@@ -173,7 +180,7 @@ queueMicrotask(() => Object.assign(X, {
   pista: () => { const p = P!; p.pre!.then(l => { if (alive(p) && !p.busy) { p.hint = l.pv[0]; joc(); } }).catch(() => {}); },
   nivell: (k: string) => { P!.level = k as Level; try { localStorage.setItem('entrenadora-rival', k); } catch { /* sense emmagatzematge */ } joc(); },
   obertura: (id: string) => { const d = devs().find(x => x.id === id); if (!d) return; D = { d, i: 0, chess: new Chess(), note: '', failed: false, done: false, busy: false, plan: false }; advance(); key(D); render(); scrollTo(0, 0); },
-  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
+  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (x.type === 'llico') X.curs(x.id); else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
   salta: () => { const x = D!; while (x.i < x.d.line.length) playUci(x.chess, x.d.line[x.i++]); x.note = ''; drill(); },
   solucio: async () => { const x = D!; if (!S.drills[x.d.id]?.solutions) { x.busy = true; drill(); await key(x); x.busy = false; if (D !== x) return; } if (!S.drills[x.d.id].skip) { if (!x.failed) { x.failed = true; score(x, false); } drillEnd(x, S.drills[x.d.id].solutions![0], false); } drill(); },
   seguir: () => { const x = D!; startGame({ fen: x.chess.fen(), side: x.d.color, back: 'obertures' }); }, llista: () => { const plan = D?.plan; D = null; if (plan) go('avui'); else render(); scrollTo(0, 0); },

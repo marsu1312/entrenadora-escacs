@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Chess } from 'chess.js';
-import { courseOf, CURSOS, firstMoves, type Mark } from '../src/cursos.ts';
+import { courseOf, CURSOS, firstMoves, nextCourse, type Mark } from '../src/cursos.ts';
 const play = (l: string[]) => { const c = new Chess(); for (const s of l) c.move(s); return c; };
 
 describe.each(CURSOS.map(c => [c.id, c] as const))('lliçó %s', (_, c) => {
@@ -15,6 +15,7 @@ describe.each(CURSOS.map(c => [c.id, c] as const))('lliçó %s', (_, c) => {
 describe('quina obertura jugues', () => {
   const g = (slug: string, moves: string, color: 'white' | 'black') => ({ color, opening: 'Queens Pawn Opening', pgn: `[Event "x"]\n[ECOUrl "https://www.chess.com/openings/${slug}"]\n\n${moves} 1-0` });
   it('llegeix les jugades amb rellotges', () => expect(firstMoves('[A "b"]\n\n1. d4 {[%clk 0:10:00]} 1... d5 {[%clk 0:09:58]} 2. Bf4 {[%clk 0:09:50]} 1-0', 'white')).toBe('d4 Bf4 '));
+  it('proposa la lliçó pendent que més jugues', () => { const s = g('Sicilian-Defense', '1. e4 c5', 'black'), l = g('London-System', '1. d4 d5 2. Bf4', 'white'); expect(nextCourse([l, s, s], {})?.id).toBe('siciliana'); expect(nextCourse([l, s, s], { siciliana: 1 })?.id).toBe('londres'); expect(nextCourse([s], { siciliana: 1 })).toBeUndefined(); });
   it('la reconeix pel nom o per les jugades', () => {
     expect(courseOf(g('Sicilian-Defense-Open', '1. e4 c5', 'black'))?.id).toBe('siciliana'); expect(courseOf(g('Sicilian-Defense-Open', '1. e4 c5', 'white'))).toBeUndefined();
     expect(courseOf(g('Queens-Pawn-Opening-Accelerated-London-System', '1. d4 d5 2. Bf4', 'white'))?.id).toBe('londres'); expect(courseOf(g('Queens-Pawn-Opening', '1. d4 d5 2. Nf3 Nf6 3. Bf4', 'white'))?.id).toBe('londres');

@@ -35,5 +35,5 @@ export interface Step { reply: string; solutions: string[] }
 export interface Attempt { date: string; card: string; ok: boolean }
 export interface DayPlan { date: string; target: number; done: number; review?: string; reviewed: boolean; habit: string; habitDone: boolean; complete: boolean; extra?: Extra; short?: boolean }
 export interface Prefs { size: 'normal' | 'gran' | 'molt-gran'; plan: 'curt' | 'complet' }
-/** Pràctica del dia: una obertura o un final. */
-export interface Extra { type: 'obertura' | 'final'; id: string; name: string; done: boolean }
+/** Pràctica del dia: una lliçó, una obertura o un final. */
+export interface Extra { type: 'llico' | 'obertura' | 'final'; id: string; name: string; done: boolean }
