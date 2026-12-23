@@ -3,7 +3,7 @@ import { Chess } from 'chess.js';
 import { accepts, extend, onlyMove, positionAt } from '../src/combinacio.ts';
 import { adjust, choose, FOCUS, startLevel, TEMA, toCard, type Base } from '../src/problemes.ts';
 import { pick, strength, verdict } from '../src/rival.ts';
-import { deviations } from '../src/obertures.ts';
+import { deviations, extraType } from '../src/obertures.ts';
 import { compare, mainReason, monday, week } from '../src/setmana.ts';
 import { FINALS } from '../src/finals.ts';
 import { Engine } from '../src/engine.ts';
@@ -37,6 +37,7 @@ describe('rival', () => {
 });
 describe('finals', () => it('són posicions legals i úniques', () => { expect(new Set(FINALS.map(f => f.id)).size).toBe(FINALS.length); for (const f of FINALS) { const c = new Chess(f.fen), k = f.fen.includes(' w ') ? 'b' : 'w'; expect(c.isGameOver()).toBe(false); expect(c.isAttacked(c.findPiece({ type: 'k', color: k })[0], k === 'b' ? 'w' : 'b')).toBe(false); } }));
 describe('obertures', () => it('porta de l’inici fins a la posició on et desvies', () => { const d = deviations(games, an); expect(d.length).toBeGreaterThan(0); for (const x of d) { const c = new Chess(); x.line.forEach(u => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] })); expect(c.fen()).toBe(x.fen); } }));
+describe('pràctica del dia', () => it('segueix el punt feble o alterna', () => { expect(extraType('fase-final', '2026-12-23', true, true)).toBe('final'); expect(extraType('obertura-white-X', '2026-12-23', true, true)).toBe('obertura'); expect(extraType('penjades', '2026-12-23', true, true)).not.toBe(extraType('penjades', '2026-12-24', true, true)); expect(extraType(undefined, '2026-12-23', false, true)).toBe('final'); }));
 describe('setmana', () => {
   it('comença en dilluns', () => { expect(monday('2026-12-23')).toBe('2026-12-21'); expect(monday('2026-12-21')).toBe('2026-12-21'); expect(monday('2026-12-27')).toBe('2026-12-21'); });
   it('compta i només compara amb prou dades', () => {

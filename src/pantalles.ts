@@ -1,12 +1,12 @@
 import { Chess } from 'chess.js';
 import { addDays, catalan, dayStr, MIN_GAMES, playUci, review, winPct } from './core.ts';
-import { deviations, type Deviation, type Drill } from './obertures.ts';
+import { deviations, extraType, type Deviation, type Drill } from './obertures.ts';
 import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
 import { compare, KIND, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
-import { $, app, board, elo, esc, getEngine, go, kv, panel, render, S, sanOf, weak, wire, X } from './main.ts';
-import type { Card, Game, Line } from './types.ts';
+import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
+import type { Card, Extra, Game, Line } from './types.ts';
 import raw from './problemes.json';
 
 /* ---------- Problemes públics ---------- */
@@ -59,6 +59,7 @@ function ended(p: Play): boolean {
 function finish(p: Play, r: Play['result']) {
   p.over = true; p.busy = false; p.result = r; p.now = r === 'win' ? 100 : r === 'loss' ? 0 : r === 'draw' ? 50 : p.now;
   if (p.final && verdict(p.goal!, r, p.start, p.now).ok) { S.finals[p.final] = (S.finals[p.final] ?? 0) + 1; kv('finals', S.finals); }
+  if (p.final) extraDone('final', p.final);
   if (S.view === 'joc') joc();
 }
 const move = (p: Play, uci: string) => guard(p, async () => {
@@ -75,7 +76,7 @@ function joc() {
   const v = p.over ? verdict(p.goal!, p.result, p.start, p.now) : null, bad = p.log.filter(x => x.drop >= 10).sort((a, b) => b.drop - a.drop).slice(0, 3), h = p.chess.history({ verbose: true }), last = h.at(-1);
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div>${h.length ? `<p class="small mut" style="text-align:center">${esc(h.slice(-6).map(x => catalan(x.san)).join(' '))}</p>` : ''}</div><div class="stackv"><h1 style="font-size:30px">${esc(p.title)}</h1>
   <div class="say" aria-live="polite">${p.error ? `<p>${p.error}</p>` : v ? `<h3 class="${v.ok ? 'good' : 'bad'}">${v.title}</h3><p>Has començat amb un ${Math.round(p.start)} % de probabilitat de guanyar i acabes amb un ${Math.round(p.now)} %.</p>${bad.length ? `<p>${bad.length === 1 ? 'La jugada que t’ha costat més:' : 'Les jugades que t’han costat més:'}</p><ul class="why">${bad.map(x => `<li>${x.no} ${esc(catalan(x.san))}: era millor ${esc(catalan(x.best))}.</li>`).join('')}</ul>` : p.log.length ? '<p>No has fet cap error important.</p>' : ''}` : `<p>${p.goal ? GOAL[p.goal] : 'Preparo la posició…'}</p>${p.tip ? `<p>${esc(p.tip)}</p>` : ''}<p><b>${p.busy ? 'El motor pensa…' : `Et toca. Portes ${p.side === 'white' ? 'blanques' : 'negres'}.`}</b></p>`}</div>
-  ${p.over || p.error ? `<div class="row"><button data-x="repeteix">Torna-ho a provar</button><button class="alt" data-x="surt">${p.back === 'entrena' && S.sess ? 'Torna a l’exercici' : p.back === 'partida' ? 'Torna a la partida' : 'Surt'}</button></div>` : `<div class="row"><button class="alt" data-x="desfes" ${p.busy || !p.log.length ? 'disabled' : ''}>Desfés</button><button class="alt" data-x="pista" ${p.busy || p.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-x="acaba" ${p.busy || !p.log.length ? 'disabled' : ''}>Acaba i valora</button><button class="alt" data-x="surt">Surt</button></div>`}
+  ${p.over || p.error ? `<div class="row"><button data-x="repeteix">Torna-ho a provar</button><button class="alt" data-x="surt">${p.back === 'entrena' && S.sess ? 'Torna a l’exercici' : p.back === 'partida' ? 'Torna a la partida' : p.back === 'avui' ? 'Continua el pla' : 'Surt'}</button></div>` : `<div class="row"><button class="alt" data-x="desfes" ${p.busy || !p.log.length ? 'disabled' : ''}>Desfés</button><button class="alt" data-x="pista" ${p.busy || p.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-x="acaba" ${p.busy || !p.log.length ? 'disabled' : ''}>Acaba i valora</button><button class="alt" data-x="surt">Surt</button></div>`}
   ${p.final ? '<p class="mut small">Als finals, el motor juga sempre al màxim.</p>' : `<div class="stackv" style="gap:6px"><b>Nivell del rival</b><div class="row tabs">${(Object.keys(LEVELS) as Level[]).map(k => `<button data-x="nivell:${k}" aria-pressed="${k === p.level}">${LEVELS[k]}</button>`).join('')}</div><p class="mut small">Els nivells són aproximats.</p></div>`}</div></div>`;
   const b = board($('#b'), p.chess.fen(), { side: p.side, last: last?.lan, play: p.busy || p.over || p.error ? undefined : u => { move(p, u); } });
   if (p.hint) b.setAutoShapes([{ orig: p.hint.slice(0, 2) as any, dest: p.hint.slice(2, 4) as any, brush: 'green' }]);
@@ -87,7 +88,7 @@ function finals() {
 }
 
 /* ---------- Obertures ---------- */
-let D: { d: Deviation; i: number; chess: Chess; note: string; failed: boolean; done: boolean; busy: boolean } | null = null;
+let D: { d: Deviation; i: number; chess: Chess; note: string; failed: boolean; done: boolean; busy: boolean; plan: boolean } | null = null;
 const devs = () => deviations(S.games, S.an).filter(d => !S.drills[d.id]?.skip);
 const saveDrill = (id: string, x: Drill) => { S.drills[id] = x; kv('obertures', S.drills); };
 function obertures() {
@@ -106,10 +107,11 @@ async function key(x: NonNullable<typeof D>) {
   } catch { saveDrill(x.d.id, { ...s, solutions: [x.d.mistake.best] }); }
 }
 function drill() {
+  if (D!.done || S.drills[D!.d.id]?.skip) extraDone('obertura', D!.d.id);
   const x = D!, at = x.i >= x.d.line.length, dr = S.drills[x.d.id], n = (x.i >> 1) + 1;
   app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><h1 style="font-size:30px">${esc(x.d.opening)}</h1><p class="mut">Jugada ${n}${at ? '' : ` de ${(x.d.ply >> 1) + 1}`}</p>
   <div class="say" aria-live="polite">${dr?.skip ? '<h3>Aquesta jugada també era bona</h3><p>L’he mirat més a fons i la diferència és molt petita. La trec de la llista.</p>' : x.done ? `<h3 class="${x.failed ? '' : 'good'}">${x.failed ? 'Ara sí' : 'Correcte'}</h3>${panel(x.d.mistake, x.d.game)}` : x.busy ? '<p>Comprovo la jugada…</p>' : x.note ? `<p>${x.note}</p>` : at ? '<p><b>Aquí és on et desvies.</b> Quina és la bona?</p>' : '<p>Juga les teves jugades de sempre fins a la posició clau. El rival respon sol.</p>'}</div>
-  <div class="row">${dr?.skip ? '<button data-x="llista">Torna a la llista</button>' : x.done ? '<button data-x="llista">Una altra</button><button class="alt" data-x="seguir">Continua contra el motor</button>' : `${at ? '<button class="alt" data-x="solucio">Mostra la solució</button>' : '<button class="alt" data-x="salta">Vés a la posició clau</button>'}<button class="alt" data-x="llista">Surt</button>`}</div></div></div>`;
+  <div class="row">${dr?.skip ? `<button data-x="llista">${x.plan ? 'Continua el pla' : 'Torna a la llista'}</button>` : x.done ? `<button data-x="llista">${x.plan ? 'Continua el pla' : 'Una altra'}</button><button class="alt" data-x="seguir">Continua contra el motor</button>` : `${at ? '<button class="alt" data-x="solucio">Mostra la solució</button>' : '<button class="alt" data-x="salta">Vés a la posició clau</button>'}<button class="alt" data-x="llista">Surt</button>`}</div></div></div>`;
   const b = board($('#b'), x.chess.fen(), { side: x.d.color, last: x.chess.history({ verbose: true }).at(-1)?.lan, play: x.done || x.busy || dr?.skip ? undefined : u => { drillMove(u); } });
   if (!at && x.note) b.setAutoShapes([{ orig: x.d.line[x.i].slice(0, 2) as any, dest: x.d.line[x.i].slice(2, 4) as any, brush: 'green' }]);
   if (x.done) wire(x.d.mistake, x.d.color);
@@ -126,6 +128,14 @@ async function drillMove(u: string) {
 }
 function score(x: NonNullable<typeof D>, ok: boolean) { const s = S.drills[x.d.id]; saveDrill(x.d.id, { ...s, ...(({ box, due, seen }) => ({ box, due, seen }))(review(s as unknown as Card, ok, dayStr())) }); S.attempts.push({ date: dayStr(), card: `obertura:${x.d.id}`, ok }); kv('attempts', S.attempts); }
 function drillEnd(x: NonNullable<typeof D>, u: string, ok: boolean) { playUci(x.chess, u); x.done = true; if (ok) score(x, true); else saveDrill(x.d.id, { ...S.drills[x.d.id], due: addDays(dayStr(), 1) }); }
+
+/* ---------- Pràctica del dia ---------- */
+export function dailyExtra(): Extra | undefined {
+  const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], k = extraType(weak[0]?.id, t, !!d, true);
+  return k === 'obertura' ? { type: k, id: d!.id, name: `${d!.opening}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
+}
+/** Compta haver-la acabat, encara que no surti bé. */
+function extraDone(type: Extra['type'], id: string) { const x = S.plan?.extra; if (x && !x.done && x.type === type && x.id === id && S.plan!.date === dayStr()) { x.done = true; planCheck(); } }
 
 /* ---------- Setmana ---------- */
 let which: 'passada' | 'actual' = 'passada';
@@ -159,9 +169,10 @@ queueMicrotask(() => Object.assign(X, {
   desfes: () => { const p = P!; p.chess.undo(); p.chess.undo(); p.log.pop(); myTurn(p); }, acaba: () => finish(P!, null),
   pista: () => { const p = P!; p.pre!.then(l => { if (alive(p) && !p.busy) { p.hint = l.pv[0]; joc(); } }).catch(() => {}); },
   nivell: (k: string) => { P!.level = k as Level; try { localStorage.setItem('entrenadora-rival', k); } catch { /* sense emmagatzematge */ } joc(); },
-  obertura: (id: string) => { const d = devs().find(x => x.id === id); if (!d) return; D = { d, i: 0, chess: new Chess(), note: '', failed: false, done: false, busy: false }; advance(); key(D); render(); scrollTo(0, 0); },
+  obertura: (id: string) => { const d = devs().find(x => x.id === id); if (!d) return; D = { d, i: 0, chess: new Chess(), note: '', failed: false, done: false, busy: false, plan: false }; advance(); key(D); render(); scrollTo(0, 0); },
+  extra: () => { const x = S.plan!.extra!; if (x.type === 'final') { X.final(x.id); P!.back = 'avui'; } else if (devs().some(d => d.id === x.id)) { S.view = 'obertures'; X.obertura(x.id); D!.plan = true; go('obertures'); } else { extraDone('obertura', x.id); render(); } },
   salta: () => { const x = D!; while (x.i < x.d.line.length) playUci(x.chess, x.d.line[x.i++]); x.note = ''; drill(); },
   solucio: async () => { const x = D!; if (!S.drills[x.d.id]?.solutions) { x.busy = true; drill(); await key(x); x.busy = false; if (D !== x) return; } if (!S.drills[x.d.id].skip) { if (!x.failed) { x.failed = true; score(x, false); } drillEnd(x, S.drills[x.d.id].solutions![0], false); } drill(); },
-  seguir: () => { const x = D!; startGame({ fen: x.chess.fen(), side: x.d.color, back: 'obertures' }); }, llista: () => { D = null; render(); scrollTo(0, 0); },
+  seguir: () => { const x = D!; startGame({ fen: x.chess.fen(), side: x.d.color, back: 'obertures' }); }, llista: () => { const plan = D?.plan; D = null; if (plan) go('avui'); else render(); scrollTo(0, 0); },
   resum: () => { which = 'passada'; go('setmana'); }, setmana: (k: string) => { which = k as typeof which; setmana(); },
 }));

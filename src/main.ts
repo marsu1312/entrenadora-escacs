@@ -14,7 +14,7 @@ import { accepts, extend, positionAt, solutionsAt } from './combinacio.ts';
 import { mainReason, REASON, type Reason } from './setmana.ts';
 import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
-import { hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
+import { dailyExtra, hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import { keepAwake, offline } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake } from './types.ts';
 import type { Engine } from './engine.ts';
@@ -66,16 +66,16 @@ const cardsToday = (n: number) => { const own = session([...S.cards.values()], d
 export const elo = () => S.games.find(g => g.rating && g.timeClass !== 'daily')?.rating ?? 0;
 function ensurePlan() {
   const t = dayStr();
-  if (S.plan?.date === t && (S.plan.target || S.plan.done || S.plan.complete)) { if (!S.plan.review) { S.plan.review = pickReview(); } return; }
-  S.plan = { date: t, target: cardsToday(8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false };
+  if (S.plan?.date === t && (S.plan.target || S.plan.done || S.plan.complete)) { if (!S.plan.review) { S.plan.review = pickReview(); } if (!S.plan.extra && !S.plan.complete && S.an.size) S.plan.extra = dailyExtra(); return; }
+  S.plan = { date: t, target: cardsToday(8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extra: S.an.size ? dailyExtra() : undefined };
   if (S.an.size) kv('plan', S.plan);
 }
 function pickReview() {
   const done: string[] = JSON.parse(store.get('entrenadora-repassades:' + S.user) ?? '[]'), c = S.games.filter(g => S.an.get(g.id)?.mistakes.some(m => m.sev !== 'imprecisio') && !done.includes(g.id));
   return (c.find(g => g.result === 'loss') ?? c[0])?.id;
 }
-function planCheck() {
-  const p = S.plan!; const ok = p.done >= p.target && (p.reviewed || !p.review) && p.habitDone;
+export function planCheck() {
+  const p = S.plan!; const ok = p.done >= p.target && (p.reviewed || !p.review) && (!p.extra || p.extra.done) && p.habitDone;
   if (ok && !p.complete) { p.complete = true; if (!S.days.includes(p.date)) S.days.push(p.date); kv('days', S.days); }
   kv('plan', p);
 }
@@ -180,7 +180,7 @@ export function render(soft = false) {
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
 }
 function welcome() {
-  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo 15 minuts d’entrenament cada dia.</p>
+  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo 20 minuts d’entrenament cada dia.</p>
   <form id="login" class="stackv"><label for="user">El teu usuari de Chess.com<input id="user" required maxlength="40" pattern="[A-Za-z0-9_\\-]+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><div class="row"><button>Comença</button><button type="button" class="alt" data-a="demo">Prova-ho amb exemples</button></div></form>
   <p class="mut small">Només cal el nom públic, mai la contrasenya. Tot es desa en aquest navegador.</p></div><div class="board" id="b"></div></div></section>`;
   board($('#b'), 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R w KQkq - 1 5', { side: 'white', last: 'g8f6' });
@@ -192,15 +192,16 @@ function empty() {
 }
 function avui() {
   if (!S.an.size) return empty();
-  const p = S.plan!, left = Math.max(0, p.target - p.done), next = cardsToday(1)[0], g = S.games.find(x => x.id === p.review), n = streak(S.days, dayStr());
+  const p = S.plan!, left = Math.max(0, p.target - p.done), next = cardsToday(1)[0], g = S.games.find(x => x.id === p.review), n = streak(S.days, dayStr()), x = p.extra, toReview = !!p.review && !p.reviewed;
   const tick = (on: boolean) => `<span class="tick ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`;
-  const head = p.complete ? 'Feina feta per avui' : left ? `Avui et ${left === 1 ? 'toca 1 exercici' : `toquen ${left} exercicis`}` : p.review && !p.reviewed ? 'Ara, repassa una partida' : 'Et queda posar-ho en pràctica';
+  const head = p.complete ? 'Feina feta per avui' : left ? `Avui et ${left === 1 ? 'toca 1 exercici' : `toquen ${left} exercicis`}` : toReview ? 'Ara, repassa una partida' : x && !x.done ? (x.type === 'final' ? 'Ara, practica un final' : 'Ara, practica una obertura') : 'Et queda posar-ho en pràctica';
   app.innerHTML = `<section class="field"><div class="wrap two"><div class="stackv"><h1>${head}</h1>
   <p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.`}</p>
-  <div class="row">${left && next ? '<button data-a="train">Comença</button>' : p.review && !p.reviewed ? '<button data-a="review">Repassa la partida</button>' : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p></div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
-  <section class="wrap stackv">${weekRow()}<h2>Pla de 15 minuts</h2><ul class="list">
+  <div class="row">${left && next ? '<button data-a="train">Comença</button>' : toReview ? '<button data-a="review">Repassa la partida</button>' : x && !x.done ? '<button data-x="extra">Comença la pràctica</button>' : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p></div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
+  <section class="wrap stackv">${weekRow()}<h2>Pla de 20 minuts</h2><ul class="list">
   <li><button class="item" data-a="train" ${next ? '' : 'disabled'}>${tick(p.done >= p.target)}<span><b>Exercicis per als teus punts febles</b><span class="mut">${p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap'}</span></span><span class="num">8 min</span></button></li>
   ${g ? `<li><button class="item" data-a="review">${tick(p.reviewed)}<span><b>Repassa la partida contra ${esc(g.opp)}</b><span class="mut">${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.</span></span><span class="num">5 min</span></button></li>` : ''}
+  ${x ? `<li><button class="item" data-x="extra">${tick(x.done)}<span><b>${x.type === 'final' ? 'Practica un final' : 'Practica una obertura'}</b><span class="mut">${esc(x.name)}</span></span><span class="num">5 min</span></button></li>` : ''}
   <li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li></ul></section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
 }
