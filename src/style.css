@@ -32,3 +32,5 @@ html{scroll-padding-bottom:90px}main:has(#login){padding-bottom:0}
 .cg-wrap coords{font-size:11px;font-weight:600;opacity:1;color:#40161b}.cg-wrap coords coord,.cg-wrap coords.black coord,.cg-wrap coords.white coord{color:#40161b!important}
 .cg-wrap coords.files{left:0;bottom:1px;height:auto;width:100%;text-align:right;text-transform:lowercase}.cg-wrap coords.files coord{padding-right:3px;transform:none}
 .cg-wrap coords.ranks{left:2px;right:auto;top:1px;width:auto;height:100%}.cg-wrap coords.ranks coord{transform:none}
+h4{margin:6px 0 -2px;font-size:17px}.why{margin:0;padding-left:20px;display:grid;gap:5px}.why:empty{display:none}.say .tabs button{background:var(--bg)}.say .tabs button[aria-pressed=true]{background:var(--ink)}
+#var{display:grid;gap:10px}#var:empty{display:none}.board.mini{max-width:320px}#vm{text-align:center}
