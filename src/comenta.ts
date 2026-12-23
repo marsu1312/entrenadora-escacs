@@ -55,6 +55,19 @@ export async function comment(m: Move, prev: Move | undefined, answer: Move | un
   return out;
 }
 
+/** Per què no serveix un intent d'exercici: la resposta del rival, si fa alguna cosa que es pugui explicar. */
+export async function refute(fen: string, uci: string, ev: Evaluate): Promise<string> {
+  const m = new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }); if (new Chess(m.after).isGameOver()) return '';
+  const l = (await ev(m.after, 100_000, 1))[0], r = follow(m.after, l.pv, 1).moves[0]; if (!r) return '';
+  if (l.mate !== undefined && l.mate > 0 === (r.color === 'w')) return Math.abs(l.mate) === 1 ? `El rival fa mat amb ${catalan(r.san)}.` : `El rival té mat en ${Math.abs(l.mate)} començant per ${catalan(r.san)}.`;
+  const f = facts(r); return f ? `El rival respondria ${catalan(r.san)}: ${f}.` : '';
+}
+/** Primera pista, sense dir quina peça és. */
+export function clue(fen: string, uci: string): string {
+  const m = new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+  return m.san.includes('#') ? 'Hi ha mat en una jugada.' : m.promotion ? 'Un peó pot coronar.' : m.san.includes('+') ? 'Comença mirant tots els teus escacs.' : m.captured ? 'Comença mirant totes les teves captures.' : 'No és cap escac ni cap captura. Mira què amenaça el rival i quina peça pots millorar o fer servir per atacar.';
+}
+
 /** Errors del rival, amb les avaluacions ja desades. used: si la resposta va conservar el regal. */
 export function rivalErrors(win: number[], white: boolean, max = 6): { ply: number; loss: number; used: boolean | null }[] {
   const me = win.map(w => (white ? w : 100 - w)), out: { ply: number; loss: number; used: boolean | null }[] = [];

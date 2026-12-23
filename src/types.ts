@@ -13,6 +13,8 @@ export interface Mistake {
   ply: number; fen: string; prev?: string; played: string; best: string; line: string[]; reply: string[];
   loss: number; before: number; after: number; sev: Severity; kind: Kind; phase: Phase;
   clock?: number; spent?: number; missedChance: boolean; text: string;
+  /** Tipus d'error de posició. Sense definir: encara no s'ha mirat. */
+  theme?: string | null;
   /** Jugades acceptades (UCI) si la posició serveix d'exercici. */
   solutions?: string[];
 }

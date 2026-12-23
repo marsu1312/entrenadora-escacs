@@ -6,10 +6,10 @@ import { Chess, type Move, type Square } from 'chess.js';
 import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
-import { analyse, catalan, dayStr, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
+import { analyse, catalan, dayStr, firstTries, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
 import { DB, STORES } from './db.ts';
-import { comment, goodMoves, rivalErrors, type Comment } from './comenta.ts';
-import { detail, lines, threats } from './explica.ts';
+import { clue, comment, goodMoves, refute, rivalErrors, type Comment } from './comenta.ts';
+import { detail, lines, themeOf, threats } from './explica.ts';
 import { sync } from './api.ts';
 import { accepts, extend, positionAt, solutionsAt } from './combinacio.ts';
 import { mainReason, REASON, type Reason } from './setmana.ts';
@@ -17,7 +17,7 @@ import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
 import { dailyExtra, hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import './formacio.ts';
-import { keepAwake, offline } from './mobil.ts';
+import { keepAwake, keepData, offline } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
 
@@ -34,11 +34,11 @@ export const S = {
   user: '', demo: false, db: null as DB | null, games: [] as Game[], an: new Map<string, Analysis>(), cards: new Map<string, Card>(), attempts: [] as Attempt[],
   plan: null as DayPlan | null, days: [] as string[], months: [] as string[], limit: BATCH, lastSync: 0, bad: new Set<string>(),
   syncing: false, paused: false, running: false, msg: '', progress: '', view: 'avui', gameId: '', at: 0, focus: '', sess: null as Sess | null, cls: '', shown: 40,
-  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
+  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', saved: '', courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
 };
 const SCALE: Record<Prefs['size'], number> = { normal: 1, gran: 1.18, 'molt-gran': 1.35 };
 function applySize() { const r = document.documentElement; r.style.setProperty('--k', String(SCALE[S.prefs.size] ?? 1)); r.toggleAttribute('data-big', S.prefs.size !== 'normal'); }
-interface Sess { list: Card[]; i: number; failed: boolean; solved: boolean; tries: number; ok: number; total: number; note: string; hint: boolean; showed: boolean; step: number; alt?: string; wait: boolean; puzzles?: boolean }
+interface Sess { list: Card[]; i: number; failed: boolean; solved: boolean; tries: number; ok: number; total: number; note: string; hint: 0 | 1 | 2; showed: boolean; step: number; alt?: string; wait: boolean; puzzles?: boolean }
 export let weak: Weakness[] = [], cg: Api | null = null, epoch = 0;
 export const kv = (k: string, v: unknown) => S.db!.put('kv', [[k, v]]).catch(() => { S.msg = 'No s’han pogut desar les dades en aquest navegador. Fes una còpia des de Configuració.'; status(); });
 
@@ -49,13 +49,15 @@ async function load(user: string) {
   S.games = (await db.all<Game>('games')).map(x => x[1]); (await db.all<Analysis>('analyses')).forEach(([k, v]) => S.an.set(k, v)); (await db.all<Card>('cards')).forEach(([k, v]) => S.cards.set(k, v));
   const m = new Map(await db.all<any>('kv'));
   S.attempts = m.get('attempts') ?? []; S.plan = m.get('plan') ?? null; S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
-  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
+  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.courses = m.get('cursos') ?? {}; S.saved = m.get('copia') ?? ''; S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
   if (demo && !S.games.length) {
     const d = (await import('./demo.json')).default as unknown as { games: Game[]; analyses: Analysis[]; cards: Card[] }, now = Date.now() / 1000;
     await addGames(d.games.map(g => ({ ...g, endTime: now + g.endTime })));
     d.analyses.forEach(a => S.an.set(a.id, a)); await db.put('analyses', d.analyses.map(a => [a.id, a])); await addCards(d.cards);
   }
   sortGames(); refresh(); store.set('entrenadora-usuari', user);
+  if (!demo) keepData();
+  setTimeout(sortOld, 1500);
   if (!db.persistent) S.msg = 'Aquest navegador no permet desar dades: el progrés es perdrà en tancar la pàgina.';
 }
 const sortGames = () => S.games.sort((a, b) => b.endTime - a.endTime);
@@ -64,7 +66,14 @@ async function addGames(g: Game[]) {
   S.games.push(...add); sortGames(); await S.db!.put('games', add.map(x => [x.id, x])); return add.length;
 }
 async function addCards(c: Card[]) { const add = c.filter(x => !S.cards.has(x.id)); add.forEach(x => S.cards.set(x.id, x)); await S.db!.put('cards', add.map(x => [x.id, x])); }
-function refresh() { weak = diagnose(S.games, S.an); ensurePlan(); }
+function refresh() { weak = diagnose(S.games, S.an, m => m.theme ?? null); ensurePlan(); }
+const sortErrors = (a: Analysis) => { const l = a.mistakes.filter(m => m.kind === 'posicio' && m.theme === undefined); l.forEach(m => (m.theme = themeOf(m))); return l.length > 0; };
+/** Classifica un sol cop les anàlisis antigues, de la més nova a la més vella i sense encallar la pantalla. */
+async function sortOld() {
+  const e = epoch, db = S.db!; let n = 0;
+  for (const g of [...S.games]) { const a = S.an.get(g.id); if (!a || !sortErrors(a)) continue; n++; await db.put('analyses', [[g.id, a]]).catch(() => {}); await new Promise(r => setTimeout(r, 25)); if (e !== epoch) return; }
+  if (n) { refresh(); render(true); if (S.view === 'setmana') render(); }
+}
 /** Tres quarts d'exercicis propis i la resta de problemes públics; si en falten de propis, més problemes. */
 const cardsToday = (n: number) => { const own = session([...S.cards.values()], dayStr(), Math.ceil(n * 0.75), weak[0]?.match); return [...own, ...puzzles(n - own.length, weak[0]?.id)]; };
 export const elo = () => S.games.find(g => g.rating && g.timeClass !== 'daily')?.rating ?? 0;
@@ -117,7 +126,7 @@ async function runAnalysis() {
       show(0); let a: Analysis;
       try { a = await analyse(g, eng.evaluate, show); } catch (x) { if (/motor/i.test((x as Error).message)) throw x; S.bad.add(g.id); continue; }
       if (e !== epoch) return;
-      S.an.set(g.id, a); await S.db!.put('analyses', [[g.id, a]]); await addCards(makeCards(g, a, dayStr())); refresh(); render(true);
+      sortErrors(a); S.an.set(g.id, a); await S.db!.put('analyses', [[g.id, a]]); await addCards(makeCards(g, a, dayStr())); refresh(); render(true);
     }
   } catch (x) { engine = null; if (e === epoch) { S.paused = true; S.msg = `L’anàlisi s’ha aturat: ${(x as Error).message}. Pots reprendre-la.`; } }
   if (e !== epoch) return; S.running = false; keepAwake(false); S.progress = ''; status();
@@ -239,11 +248,11 @@ function avui() {
   <li><button class="item" data-a="train" ${next ? '' : 'disabled'}>${tick(p.done >= p.target)}<span><b>Exercicis per als teus punts febles</b><span class="mut">${p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap'}</span></span><span class="num">${p.short ? 5 : 8} min</span></button></li>
   ${g ? `<li><button class="item" data-a="review">${tick(p.reviewed)}<span><b>Repassa la partida contra ${esc(g.opp)}</b><span class="mut">${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.</span></span><span class="num">5 min</span></button></li>` : ''}
   ${x ? `<li><button class="item" data-x="extra">${tick(x.done)}<span><b>${EXTRA[x.type]}</b><span class="mut">${esc(x.name)}</span></span><span class="num">5 min</span></button></li>` : ''}
-  ${p.short ? '' : `<li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li>`}</ul>${p.short ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}</section>`;
+  ${p.short ? '' : `<li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li>`}</ul>${p.short ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 7 && (!S.saved || S.saved < addDays(dayStr(), -30)) ? '<p class="mut small">El teu progrés només és en aquest dispositiu. <a href="#configuracio">Fes-ne una còpia</a> per no perdre’l.</p>' : ''}</section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
 }
 
-const newSess = (list: Card[], puzzles = false): Sess | null => (list.length ? { list, i: 0, failed: false, solved: false, tries: 0, ok: 0, total: list.length, note: '', hint: false, showed: false, step: 0, wait: false, puzzles } : null);
+const newSess = (list: Card[], puzzles = false): Sess | null => (list.length ? { list, i: 0, failed: false, solved: false, tries: 0, ok: 0, total: list.length, note: '', hint: 0, showed: false, step: 0, wait: false, puzzles } : null);
 export function startPuzzles() { S.focus = ''; S.sess = newSess(puzzles(10, weak[0]?.id), true); }
 function startSession(focus = '') {
   const w = weak.find(x => x.id === focus), left = Math.max(0, S.plan!.target - S.plan!.done), own = w ? session([...S.cards.values()].filter(w.match), dayStr(), 8, w.match) : [];
@@ -269,11 +278,11 @@ function entrena() {
   const title = s.solved ? (s.failed ? 'Ara sí' : s.step ? 'Combinació completa' : 'Correcte') : `La solució era ${esc(sans.join(' '))}`;
   app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><p class="mut num">${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.list.length}${pub ? ` · dificultat ${c.rate}` : ''}</p><h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
   <div id="say" class="say" aria-live="polite">${end ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 class="${s.solved && !s.failed ? 'good' : ''}">${title}</h3><button data-a="next">Següent</button></div>${s.alt ? `<p>${esc(catalan(sanOf(c.fen, s.alt)))} també és bona. La principal era ${esc(sans[0])}.</p>` : s.solved && s.step && !pub ? `<p>${esc(sans.join(' '))}</p>` : ''}${mk ? panel(mk, c.gameId) : `<p>${c.played ? `A la partida vas jugar ${esc(catalan(sanOf(c.fen, c.played)))}. ` : ''}${esc(c.text)}</p>`}${pub ? `<p class="mut small">Solució: ${esc(c.line.map(catalan).join(' '))}. Problema de la base pública de Lichess.</p>` : ''}` : s.wait ? '<p><b class="good">Correcte.</b> Miro si la combinació continua…</p>' : `<p>${s.note || (pub ? 'Troba la millor jugada. Pot ser una combinació de diverses jugades.' : 'Troba la jugada bona. En aquesta posició et vas equivocar.')}</p>`}</div>
-  ${end ? '<div class="row"><button class="alt" data-x="continua">Continua contra el motor</button></div>' : s.wait ? '' : `<div class="row"><button class="alt" data-a="hint" ${s.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-a="show">Mostra la solució</button></div>`}
+  ${end ? '<div class="row"><button class="alt" data-x="continua">Continua contra el motor</button></div>' : s.wait ? '' : `<div class="row"><button class="alt" data-a="hint" ${s.hint === 2 ? 'disabled' : ''}>${s.hint ? 'Quina peça?' : 'Pista'}</button><button class="alt" data-a="show">Mostra la solució</button></div>`}
   ${g ? `<p class="mut small">Partida contra ${esc(g.opp)}, ${date(g.endTime)}</p>` : ''}</div></div>`;
   if (end) { if (mk) wire(mk, c.color); const x = endPosition(); board($('#b'), x.fen, { side: c.color, last: x.last }); if (matchMedia('(min-width:680px)').matches) $('[data-a=next]').focus(); }
   else if (s.wait) { const x = positionAt(c, s.step).chess; playUci(x, sol); board($('#b'), x.fen(), { side: c.color, last: sol }); }
-  else { board($('#b'), chess.fen(), { side: c.color, last, play: u => attempt(c, u) }); if (s.hint) cg!.setAutoShapes([{ orig: sol.slice(0, 2) as Key, brush: 'green' }]); prepare(c); }
+  else { board($('#b'), chess.fen(), { side: c.color, last, play: u => attempt(c, u) }); if (s.hint === 2) cg!.setAutoShapes([{ orig: sol.slice(0, 2) as Key, brush: 'green' }]); prepare(c); }
 }
 /** Posició final de l'exercici, per ensenyar-la o continuar-la contra el motor. */
 export function endPosition(): { fen: string; last: string; side: Game['color'] } {
@@ -283,9 +292,11 @@ export const sanOf = (fen: string, uci: string) => playUci(new Chess(fen), uci)?
 async function attempt(c: Card, uci: string) {
   const s = S.sess!, i = s.i, k = s.step, fen = positionAt(c, k).chess.fen();
   if (!accepts(c, k, uci)) {
-    s.note = `<b class="bad">${esc(catalan(sanOf(fen, uci)))} no és la millor.</b> ${!k && uci === c.played ? 'És la que vas jugar a la partida.' : 'Torna-ho a provar.'}`; if (!s.failed) grade(c, false); return entrena();
+    s.note = `<b class="bad">${esc(catalan(sanOf(fen, uci)))} no és la millor.</b> ${!k && uci === c.played ? 'És la que vas jugar a la partida.' : 'Torna-ho a provar.'}`; if (!s.failed) grade(c, false); entrena();
+    const note = s.note, why = await getEngine().then(e => refute(fen, uci, e.urgent)).catch(() => '');
+    if (why && S.sess === s && s.i === i && s.note === note && S.view === 'entrena' && !s.solved && !s.showed) { s.note += ` ${esc(why)}`; $('#say').innerHTML = `<p>${s.note}</p>`; } return;
   }
-  const main = uci === solutionsAt(c, k)[0]; s.hint = false;
+  const main = uci === solutionsAt(c, k)[0]; s.hint = 0;
   if (main && !c.steps) { s.wait = true; entrena(); await prepare(c); s.wait = false; if (S.sess !== s || s.i !== i || s.showed) return; }
   const nx = main ? c.steps![k] : undefined;
   if (nx) { const x = new Chess(fen); playUci(x, uci); s.note = `<b class="good">Molt bé.</b> El rival respon ${esc(catalan(playUci(x, nx.reply)!.san))}. Com continues?`; s.step++; }
@@ -359,14 +370,14 @@ function chart(id: string, title: string, pts: Pt[], fmt: (n: number) => string,
   say(pts.length - 1); draw(); new ResizeObserver(draw).observe(svg);
 }
 function progres() {
-  const t = dayStr(), wk = S.attempts.filter(a => a.date > addDays(t, -7)), cl = [...new Set(S.games.filter(g => g.rating).map(g => g.timeClass))], old = [...S.games].reverse();
+  const t = dayStr(), tries = firstTries(S.attempts), wk = tries.filter(a => a.date > addDays(t, -7)), cl = [...new Set(S.games.filter(g => g.rating).map(g => g.timeClass))], old = [...S.games].reverse();
   if (!cl.includes(S.cls)) S.cls = cl.sort((a, b) => old.filter(g => g.timeClass === b).length - old.filter(g => g.timeClass === a).length)[0] ?? '';
   app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>Progrés</h1><div class="kpis"><div><b class="num">${streak(S.days, t)}</b>${streak(S.days, t) === 1 ? 'dia' : 'dies'} de ratxa</div><div><b class="num">${wk.length ? Math.round((wk.filter(a => a.ok).length / wk.length) * 100) + ' %' : '–'}</b>encert en 7 dies</div><div><b class="num">${[...S.cards.values()].filter(c => c.box >= 3).length}</b>exercicis consolidats</div></div><div class="row"><a class="btn alt" href="#setmana">Resum setmanal</a></div></div></section>
   <div class="wrap stackv" style="gap:36px"><div class="stackv"><div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div><section id="elo"></section></div><section id="err"></section><section id="acc"></section></div>`;
   chart('elo', `Elo en ${(CLS[S.cls] ?? '').toLowerCase()}`, old.filter(g => g.timeClass === S.cls && g.rating).map(g => ({ x: date(g.endTime), y: g.rating })), n => String(Math.round(n)));
-  const an = old.filter(g => S.an.has(g.id)), gr = an.map(g => S.an.get(g.id)!.mistakes.filter(m => m.sev === 'greu').length);
-  chart('err', 'Errors greus per partida, mitjana de 5', an.slice(4).map((g, i) => ({ x: date(g.endTime), y: gr.slice(i, i + 5).reduce((s, x) => s + x, 0) / 5 })), n => dec(n), true);
-  const by = new Map<string, Attempt[]>(); S.attempts.forEach(a => by.set(a.date, [...(by.get(a.date) ?? []), a]));
+  const an = old.filter(g => S.an.has(g.id) && g.timeClass === S.cls), gr = an.map(g => S.an.get(g.id)!.mistakes.filter(m => m.sev === 'greu').length);
+  chart('err', `Errors greus per partida en ${(CLS[S.cls] ?? '').toLowerCase()}, mitjana de 5`, an.slice(4).map((g, i) => ({ x: date(g.endTime), y: gr.slice(i, i + 5).reduce((s, x) => s + x, 0) / 5 })), n => dec(n), true);
+  const by = new Map<string, Attempt[]>(); tries.forEach(a => by.set(a.date, [...(by.get(a.date) ?? []), a]));
   chart('acc', 'Encert als exercicis per dia', [...by].map(([d, x]) => ({ x: new Date(d + 'T12:00').toLocaleDateString('ca', { day: 'numeric', month: 'short' }), y: (x.filter(a => a.ok).length / x.length) * 100 })), n => `${Math.round(n)} %`, true);
 }
 function configuracio() {
@@ -387,7 +398,7 @@ async function importPgn(t: string) {
 async function backup() {
   const d: Record<string, unknown> = { app: 'entrenadora-escacs', version: 1, user: S.user };
   for (const s of STORES) d[s] = await S.db!.all(s);
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' })); a.download = `entrenadora-${S.user}-${dayStr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], { type: 'application/json' })); a.download = `entrenadora-${S.user}-${dayStr()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); S.saved = dayStr(); kv('copia', S.saved);
 }
 async function restore(t: string) {
   try {
@@ -403,8 +414,8 @@ export const ACT: Record<string, () => void> = {
   pause: () => { S.paused = true; status(); }, resume: () => { S.paused = false; S.msg = ''; runAnalysis(); },
   leave: () => { epoch++; S.user = ''; S.running = S.syncing = false; store.set('entrenadora-usuari', null); go('avui'); },
   train: () => { startSession(); go('entrena'); }, more: () => { startSession(S.focus); render(); }, done: () => { S.sess = null; S.focus = ''; go('avui'); },
-  next: () => { const s = S.sess!; Object.assign(s, { i: s.i + 1, failed: false, solved: false, note: '', hint: false, showed: false, step: 0, alt: undefined, wait: false }); render(); scrollTo(0, 0); },
-  hint: () => { S.sess!.hint = true; S.sess!.note = 'Mira la peça marcada.'; render(); },
+  next: () => { const s = S.sess!; Object.assign(s, { i: s.i + 1, failed: false, solved: false, note: '', hint: 0, showed: false, step: 0, alt: undefined, wait: false }); render(); scrollTo(0, 0); },
+  hint: () => { const s = S.sess!, c = s.list[s.i]; if (s.hint) { s.hint = 2; s.note = 'Mira la peça marcada.'; } else { s.hint = 1; s.note = clue(positionAt(c, s.step).chess.fen(), solutionsAt(c, s.step)[0]); } render(); },
   show: () => { const s = S.sess!; s.showed = true; if (!s.failed) grade(s.list[s.i], false); render(); },
   explain: () => { asked = `${S.gameId}:${S.at}`; render(); },
   review: () => S.plan?.review && openGame(S.plan.review), habit: () => { S.plan!.habitDone = !S.plan!.habitDone; planCheck(); render(); },

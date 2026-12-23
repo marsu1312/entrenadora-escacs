@@ -3,7 +3,9 @@ import { catalan, follow, material, type Evaluate } from './core.ts';
 import type { Line, Mistake } from './types.ts';
 
 /** Explicació per a persones. Cada frase surt d'una comprovació al tauler o d'una variant del motor. */
-export interface Detail { lead: string; bad: string[]; good: string[]; tip: string }
+export interface Detail { lead: string; bad: string[]; good: string[]; tip: string; theme: Theme | null }
+/** Tipus d'error de posició, només si es pot comprovar al tauler. */
+export type Theme = 'defensa' | 'rei' | 'desenvolupament' | 'passiva' | 'canvi' | 'final';
 export const VAL: Record<PieceSymbol, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 const NAME: Record<PieceSymbol, string> = { p: 'el peó', n: 'el cavall', b: "l'alfil", r: 'la torre', q: 'la dama', k: 'el rei' };
 const fem = (p: PieceSymbol) => p === 'r' || p === 'q';
@@ -80,12 +82,13 @@ export function detail(m: Mistake): Detail {
   const lead = m.kind === 'posicio' ? change : m.text;
 
   // Què falla
+  const T = new Set<Theme>();
   const self: Pc = { ...b.get(p.to)!, square: p.to }, told = m.kind === 'penjada' || m.kind === 'mat-permes';
   if (!told) {
-    if (loose(b, self) && r?.to === p.to) { B.push(`Hi poses ${NAME[self.type]} on el rival ${fem(self.type) ? 'la' : 'el'} pot capturar.`); tip ||= 'Abans de deixar anar la peça, mira qui controla la casella on va.'; }
+    if (loose(b, self) && r?.to === p.to) { T.add('defensa'); B.push(`Hi poses ${NAME[self.type]} on el rival ${fem(self.type) ? 'la' : 'el'} pot capturar.`); tip ||= 'Abans de deixar anar la peça, mira qui controla la casella on va.'; }
     const left = pieces(b).filter(x => x.color === me && x.square !== p.to && loose(b, x) && !loose(a, x)), still = pieces(b).filter(x => x.color === me && x.square !== p.to && loose(b, x) && loose(a, x));
-    if (left.length) { B.push(`Deixa ${and(left.map(at))} sense prou defensa.`); tip ||= 'Quan moguis una peça, pregunta’t què estava defensant.'; }
-    else if (still.length && still.some(x => r?.to === x.square)) { B.push(`No resol el perill sobre ${and(still.filter(x => r.to === x.square).map(at))}.`); tip ||= 'Comença cada torn mirant quines peces teves estan atacades.'; }
+    if (left.length) { T.add('defensa'); B.push(`Deixa ${and(left.map(at))} sense prou defensa.`); tip ||= 'Quan moguis una peça, pregunta’t què estava defensant.'; }
+    else if (still.length && still.some(x => r?.to === x.square)) { T.add('defensa'); B.push(`No resol el perill sobre ${and(still.filter(x => r.to === x.square).map(at))}.`); tip ||= 'Comença cada torn mirant quines peces teves estan atacades.'; }
   }
   if (r && !told && (m.kind !== 'tactica-no-vista' || r.captured || r.san.includes('+'))) {
     const f = top(achieves(r));
@@ -94,15 +97,15 @@ export function detail(m: Mistake): Detail {
     if (r.san.includes('+')) tip ||= 'Mira sempre quins escacs té el rival després de la teva jugada.';
   }
   const rights = (c: Chess) => { const x = c.getCastlingRights(me); return x.k || x.q; };
-  if (rights(a) && !rights(b) && !won.has('castle')) { B.push('Perds el dret a enrocar, i el rei es queda al mig.'); tip ||= 'A l’obertura, enroca abans de començar operacions.'; }
+  if (rights(a) && !rights(b) && !won.has('castle')) { T.add('rei'); B.push('Perds el dret a enrocar, i el rei es queda al mig.'); tip ||= 'A l’obertura, enroca abans de començar operacions.'; }
   const king = pieces(b).find(x => x.color === me && x.type === 'k')!.square, backs = me === 'w' ? [1, 2] : [8, 7];
-  if (p.piece === 'p' && !p.captured && heavy(b) > 6 && backs.includes(rank(king)) && centre(king) >= 2.5 && file(king) !== 3 && file(king) !== 4 && Math.abs(file(king) - file(p.from)) <= 1) { B.push('Mous un peó de davant del teu rei, i les caselles del voltant queden més febles.'); tip ||= 'No moguis els peons de davant del rei si no cal.'; }
+  if (p.piece === 'p' && !p.captured && heavy(b) > 6 && backs.includes(rank(king)) && centre(king) >= 2.5 && file(king) !== 3 && file(king) !== 4 && Math.abs(file(king) - file(p.from)) <= 1) { T.add('rei'); B.push('Mous un peó de davant del teu rei, i les caselles del voltant queden més febles.'); tip ||= 'No moguis els peons de davant del rei si no cal.'; }
   const home = homeMinors(b, me);
-  if (m.phase === 'obertura' && !p.captured && home >= 2 && !'pk'.includes(p.piece) && !won.has('dev') && !won.has('castle')) { B.push(`Mous ${NAME[p.piece]} quan encara tens ${home} peces menors per desenvolupar.`); tip ||= 'A l’obertura, treu una peça nova a cada jugada sempre que puguis.'; }
+  if (m.phase === 'obertura' && !p.captured && home >= 2 && !'pk'.includes(p.piece) && !won.has('dev') && !won.has('castle')) { T.add('desenvolupament'); B.push(`Mous ${NAME[p.piece]} quan encara tens ${home} peces menors per desenvolupar.`); tip ||= 'A l’obertura, treu una peça nova a cada jugada sempre que puguis.'; }
   if (!'pk'.includes(p.piece)) {
     const free = (c: Chess, s: Square) => { const f = c.fen().split(' '); f[1] = me; f[3] = '-'; try { return new Chess(f.join(' ')).moves({ square: s, verbose: true }).length; } catch { return null; } };
     const n = free(b, p.to), was = free(a, p.from);
-    if (n !== null && was !== null && n <= 3 && was - n >= 3) { B.push(`${NAME[p.piece][0].toUpperCase() + NAME[p.piece].slice(1)} hi queda poc activ${fem(p.piece) ? 'a' : ''}: només té ${n} ${n === 1 ? 'jugada' : 'jugades'}, i abans en tenia ${was}.`); tip ||= 'Entre dues jugades semblants, tria la que dona més caselles a les teves peces.'; }
+    if (n !== null && was !== null && n <= 3 && was - n >= 3) { T.add('passiva'); B.push(`${NAME[p.piece][0].toUpperCase() + NAME[p.piece].slice(1)} hi queda poc activ${fem(p.piece) ? 'a' : ''}: només té ${n} ${n === 1 ? 'jugada' : 'jugades'}, i abans en tenia ${was}.`); tip ||= 'Entre dues jugades semblants, tria la que dona més caselles a les teves peces.'; }
   }
 
   // Per què l'altra és millor
@@ -122,7 +125,12 @@ export function detail(m: Mistake): Detail {
   if (m.kind === 'mat-permes' && G) W.unshift(`Amb ${G} no hi ha cap mat forçat.`);
   if (!W.length) W.push('No hi trobo cap motiu tàctic: la diferència és de posició. Compara les dues variants al tauler.');
   tip ||= { 'tactica-permesa': 'Busca la resposta més molesta del rival abans de moure.', penjada: 'Abans de moure, repassa totes les captures que té el rival.', posicio: 'Si dubtes, compara dues jugades: què ataca cadascuna i què deixa sense defensar.' }[m.kind as string] ?? '';
-  return { lead, bad: B, good: W, tip };
+  const theme = (['defensa', 'rei', 'desenvolupament', 'passiva'] as Theme[]).find(t => T.has(t)) ?? (m.phase === 'final' ? 'final' : p.captured && r?.to === p.to && r.captured ? 'canvi' : null);
+  return { lead, bad: B, good: W, tip, theme };
+}
+
+export function themeOf(m: Mistake): Theme | null {
+  if (m.kind !== 'posicio') return null; try { return detail(m).theme; } catch { return null; /* dades antigues */ }
 }
 
 /* ---------- Amenaces: què passaria si un bàndol jugués dos cops seguits ---------- */

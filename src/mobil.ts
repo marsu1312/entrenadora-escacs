@@ -7,6 +7,9 @@ async function ask() {
 export function keepAwake(on: boolean) { want = on; if (on) ask(); else { lock?.release().catch(() => {}); lock = null; } }
 document.addEventListener('visibilitychange', ask);
 
+/** Demana al navegador que no esborri les dades quan li falti espai. */
+export function keepData() { navigator.storage?.persist?.().catch(() => {}); }
+
 /* Funcionament sense connexió i instal·lació, només a la web publicada. */
 export function offline() {
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;

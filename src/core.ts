@@ -1,5 +1,5 @@
 import { Chess, type Move } from 'chess.js';
-import type { Analysis, Card, Game, Kind, Line, Mistake, Phase, Severity } from './types.ts';
+import type { Attempt, Analysis, Card, Game, Kind, Line, Mistake, Phase, Severity } from './types.ts';
 
 /* ---------- Probabilitat de victòria i gravetat ---------- */
 /** Percentatge de victòria de les blanques (corba logística de Lichess). */
@@ -199,7 +199,19 @@ export function streak(days: string[], today: string): number {
   return n;
 }
 
+/** Un sol resultat per exercici i dia, el primer: les repeticions no han de moure el percentatge. */
+export function firstTries(at: Attempt[]): Attempt[] { const s = new Set<string>(); return at.filter(a => { const k = `${a.date}|${a.card}`; if (s.has(k)) return false; s.add(k); return true; }); }
+
 /* ---------- Diagnòstic ---------- */
+/** Errors de posició que es poden concretar. name: com es diu al resum setmanal. */
+export const THEMES: Record<string, { name: string; title: string; what: string; advice: string; habit: string }> = {
+  defensa: { name: 'peces que queden amb poca defensa', title: 'Deixes peces amb poca defensa', what: 'vegades has deixat una peça en perill sense perdre-la de seguida', advice: 'Quan moguis una peça, pregunta’t què estava defensant i si on va la poden atacar.', habit: 'Juga una partida i, abans de moure, mira què deixa de defensar la peça que mous.' },
+  rei: { name: 'jugades que exposen el teu rei', title: 'Debilites el teu rei', what: 'vegades has perdut l’enroc o has mogut peons de davant del rei', advice: 'Enroca aviat i no moguis els peons de davant del rei si no hi ha un motiu concret.', habit: 'Juga una partida: enroca abans de la jugada 10 i no toquis després els peons de davant del rei.' },
+  desenvolupament: { name: 'peces que tardes a treure', title: 'Tardes a treure les peces', what: 'vegades has mogut una altra peça quan encara en tenies per desenvolupar', advice: 'A l’obertura, treu una peça nova a cada jugada i no moguis dos cops la mateixa sense motiu.', habit: 'Juga una partida i treu els dos cavalls i els dos alfils abans de començar cap atac.' },
+  passiva: { name: 'peces que queden poc actives', title: 'Poses peces on fan poca feina', what: 'vegades has portat una peça a una casella on gairebé no es podia moure', advice: 'Entre dues jugades semblants, tria la que dona més caselles a les teves peces.', habit: 'Juga una partida i, quan no hi hagi amenaces, millora la peça que menys fa.' },
+  canvi: { name: 'canvis de peces que no et convenien', title: 'Fas canvis que no et convenen', what: 'vegades has canviat peces i la posició ha empitjorat', advice: 'Abans de canviar, compara la peça que dones amb la que et treus de sobre, i mira com queda la posició després.', habit: 'Juga una partida i, abans de cada canvi, digues-te què hi guanyes.' },
+  final: { name: 'jugades imprecises als finals', title: 'Als finals perds avantatge a poc a poc', what: 'vegades has empitjorat un final sense perdre material de seguida', advice: 'Als finals, activa el rei, posa les torres darrere dels peons passats i compta abans d’avançar.', habit: 'Juga una partida i, si arribes al final, activa el rei de seguida.' },
+};
 export interface Weakness { id: string; title: string; stat: string; advice: string; habit: string; cost: number; refs: { game: string; ply?: number }[]; match: (c: Card) => boolean }
 const KINDS: { kinds: Kind[]; id: string; title: string; what: string; advice: string; habit: string }[] = [
   { id: 'penjades', kinds: ['penjada'], title: 'Deixes peces mal defensades', what: 'vegades has perdut material perquè una peça quedava mal defensada', advice: 'Abans de moure, repassa què ataca el rival i què deixa de protegir la peça que mous.', habit: 'Juga una partida i, abans de cada jugada, mira totes les captures que té el rival.' },
@@ -208,7 +220,7 @@ const KINDS: { kinds: Kind[]; id: string; title: string; what: string; advice: s
   { id: 'mats', kinds: ['mat-permes', 'mat-no-vist'], title: 'Els mats decideixen massa partides', what: 'vegades has permès un mat forçat o has deixat escapar el teu', advice: 'Amb els reis exposats, calcula sempre tots els escacs, els teus i els del rival.', habit: 'Juga una partida i vigila a cada torn quines caselles d’escapada té el teu rei.' },
 ];
 export const MIN_GAMES = 5;
-export function diagnose(games: Game[], an: Map<string, Analysis>): Weakness[] {
+export function diagnose(games: Game[], an: Map<string, Analysis>, theme: (m: Mistake) => string | null = () => null): Weakness[] {
   const done = games.filter(g => an.has(g.id)), n = done.length, out: Weakness[] = [];
   if (n < MIN_GAMES) return [];
   const all = done.flatMap(g => an.get(g.id)!.mistakes.filter(m => m.sev !== 'imprecisio').map(m => ({ g, m })));
@@ -218,6 +230,10 @@ export function diagnose(games: Game[], an: Map<string, Analysis>): Weakness[] {
   for (const k of KINDS) {
     const x = all.filter(e => k.kinds.includes(e.m.kind));
     if (x.length >= 3) out.push({ id: k.id, title: k.title, stat: `${x.length} ${k.what}, en ${n} partides analitzades.`, advice: k.advice, habit: k.habit, cost: sum(x), refs: refs(x), match: c => k.kinds.includes(c.kind) });
+  }
+  for (const [k, t] of Object.entries(THEMES)) {
+    const x = all.filter(e => e.m.kind === 'posicio' && theme(e.m) === k), ids = new Set(x.map(e => `${e.g.id}:${e.m.ply}`));
+    if (x.length >= 3) out.push({ id: `posicio-${k}`, title: t.title, stat: `${x.length} ${t.what}, en ${n} partides analitzades.`, advice: t.advice, habit: t.habit, cost: sum(x), refs: refs(x), match: c => ids.has(c.id) });
   }
   const tot = { m: 0, l: 0 }, ph: Record<string, { m: number; l: number }> = {};
   for (const g of done) for (const p of ['obertura', 'mig joc', 'final'] as Phase[]) {

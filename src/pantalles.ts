@@ -5,7 +5,7 @@ import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
-import { compare, KIND, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
+import { CLASS, compare, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
 import type { Card, Extra, Game, Line } from './types.ts';
 import raw from './problemes.json';
@@ -149,7 +149,7 @@ export function lessonDone(id: string, name: string): boolean {
 
 /* ---------- Setmana ---------- */
 let which: 'passada' | 'actual' = 'passada';
-const weekOf = (start: string) => week(start, S.games, S.an, S.attempts, S.days);
+const weekOf = (start: string) => week(start, S.games, S.an, S.attempts, S.days, m => m.theme ?? null);
 export function weekRow() {
   const s = addDays(monday(dayStr()), -7); if (S.weekSeen === s) return ''; const w = weekOf(s); if (!w.analysed && !w.attempts) return '';
   return `<button class="item plain say" data-x="resum"><span><b>Ja tens el resum de la setmana passada</b><span class="mut">Mira què ha millorat i en què centrar-te ara.</span></span><span aria-hidden="true">→</span></button>`;
@@ -157,12 +157,13 @@ export function weekRow() {
 function setmana() {
   const start = addDays(monday(dayStr()), which === 'passada' ? -7 : 0), w = weekOf(start), was = weekOf(addDays(start, -7)), c = compare(w, was), f = (d: string) => new Date(d + 'T12:00').toLocaleDateString('ca', { day: 'numeric', month: 'long' });
   if (which === 'passada' && S.weekSeen !== start) { S.weekSeen = start; kv('setmana', start); }
-  const cls: Record<string, string> = { bullet: 'bullet', blitz: 'blitz', rapid: 'ràpides', daily: 'diàries' }, fx = w.top ? { penjada: 'penjades', 'tactica-permesa': 'tactica-permesa', 'tactica-no-vista': 'tactica-no-vista', 'mat-permes': 'mats', 'mat-no-vist': 'mats', posicio: '' }[w.top.kind] : '';
+  const sg = (n: number) => (n ? `${n > 0 ? '+' : '−'}${Math.abs(n)}` : 'igual'), pc = Object.entries(w.pace).filter(x => x[1].n >= 3).sort((a, b) => a[1].blunders - b[1].blunders), [t1, ...more] = w.top;
   app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>${which === 'passada' ? 'La setmana passada' : 'Aquesta setmana'}</h1><p>Del ${f(start)} al ${f(addDays(start, 6))}</p><div class="kpis"><div><b class="num">${w.games}</b>${w.games === 1 ? 'partida' : 'partides'}</div><div><b class="num">${w.blunders === null ? '–' : w.blunders.toFixed(1).replace('.', ',')}</b>errors greus per partida</div><div><b class="num">${w.hit === null ? '–' : Math.round(w.hit) + ' %'}</b>encert als exercicis</div></div></div></section>
   <div class="wrap stackv" style="gap:28px"><div class="row tabs"><button data-x="setmana:passada" aria-pressed="${which === 'passada'}">Passada</button><button data-x="setmana:actual" aria-pressed="${which === 'actual'}">Actual</button></div>
-  ${w.games ? `<section class="stackv" style="gap:6px"><h2>Resultats</h2><p>${w.win} ${w.win === 1 ? 'victòria' : 'victòries'}, ${w.draw} ${w.draw === 1 ? 'empat' : 'empats'} i ${w.loss} ${w.loss === 1 ? 'derrota' : 'derrotes'}.</p>${Object.entries(w.elo).map(([k, n]) => `<p>Elo en ${cls[k] ?? esc(k)}: <b class="${n < 0 ? 'bad' : 'good'}">${n > 0 ? '+' : ''}${n}</b></p>`).join('')}</section>` : ''}
+  ${w.games ? `<section class="stackv" style="gap:6px"><h2>Resultats</h2><p>${w.win} ${w.win === 1 ? 'victòria' : 'victòries'}, ${w.draw} ${w.draw === 1 ? 'empat' : 'empats'} i ${w.loss} ${w.loss === 1 ? 'derrota' : 'derrotes'}.</p>${Object.entries(w.elo).map(([k, n]) => `<p>Elo en ${CLASS[k] ?? esc(k)}: <b class="${n < 0 ? 'bad' : n ? 'good' : ''}">${sg(n)}</b></p>`).join('')}</section>` : ''}
+  ${pc.length > 1 ? `<section class="stackv" style="gap:6px"><h2>Errors greus segons el ritme</h2>${pc.map(([k, o]) => `<p>${(CLASS[k] ?? esc(k)).replace(/^./, c => c.toUpperCase())}: <b class="num">${o.blunders.toFixed(1).replace('.', ',')}</b> per partida <span class="mut">(${o.n} partides)</span></p>`).join('')}</section>` : ''}
   <section class="stackv" style="gap:6px"><h2>Què ha canviat</h2>${c.better.map(x => `<p><b class="good">Millor.</b> ${x}</p>`).join('')}${c.worse.map(x => `<p><b class="bad">Pitjor.</b> ${x}</p>`).join('')}${c.better.length + c.worse.length ? '' : '<p>No hi ha prou dades o cap canvi clar respecte a la setmana anterior.</p>'}</section>
-  <section class="stackv"><h2>En què centrar-te</h2>${w.top ? `<p>El que més s’ha repetit: <b>${KIND[w.top.kind]}</b>, ${w.top.n} vegades en ${w.analysed} partides analitzades.</p>${fx && weak.some(x => x.id === fx) ? `<div><button data-w="${fx}">Entrena-ho</button></div>` : ''}` : `<p>${w.analysed ? 'Cap tipus d’error s’ha repetit prou per treure’n una conclusió.' : 'No hi ha partides analitzades d’aquesta setmana.'}${weak[0] ? ` En general, la teva prioritat continua sent: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : ''}</p>`}</section></div>`;
+  <section class="stackv"><h2>En què centrar-te</h2>${t1 ? `<p>El que més s’ha repetit: <b>${t1.name}</b>, ${t1.n} vegades en ${w.analysed} ${w.analysed === 1 ? 'partida analitzada' : 'partides analitzades'}.</p><p><b>Què fer-hi:</b> ${esc(t1.advice)}</p>${weak.some(x => x.id === t1.id) ? `<div><button data-w="${t1.id}">Entrena-ho</button></div>` : ''}${more.length ? `<p>També: ${more.map(x => `${x.name} (${x.n})`).join(' i ')}.</p>` : ''}` : `<p>${w.analysed ? 'Cap tipus d’error s’ha repetit prou per treure’n una conclusió.' : 'No hi ha partides analitzades d’aquesta setmana.'}${weak[0] ? ` En general, la teva prioritat continua sent: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : ''}</p>`}${w.vague ? `<p class="mut small">A part, hi ha ${w.vague} ${w.vague === 1 ? 'error' : 'errors'} de posició sense un tipus clar: jugades pitjors que una altra, però sense perdre cap peça.</p>` : ''}</section></div>`;
 }
 
 /* ---------- Motius al diagnòstic ---------- */

@@ -41,8 +41,8 @@ describe('pràctica del dia', () => it('segueix el punt feble o alterna', () => 
 describe('setmana', () => {
   it('comença en dilluns', () => { expect(monday('2026-12-23')).toBe('2026-12-21'); expect(monday('2026-12-21')).toBe('2026-12-21'); expect(monday('2026-12-27')).toBe('2026-12-21'); });
   it('compta i només compara amb prou dades', () => {
-    const now = new Date(2026, 11, 23, 12).getTime() / 1000, g = games.map((x, i) => ({ ...x, endTime: now - i * 86400 })), at = Array.from({ length: 20 }, (_, i) => ({ date: addDays('2026-12-14', i < 10 ? 0 : 7), card: 'x', ok: i % 10 < (i < 10 ? 5 : 8) }));
-    const a = week('2026-12-21', g, an, at, ['2026-12-22']), b = week('2026-12-14', g, an, at, []); expect(a.games).toBe(3); expect(b.games).toBe(7); expect(a.win + a.draw + a.loss).toBe(3); expect(compare(a, b).better.join()).toContain('del 50 % al 80 %'); expect(compare({ ...a, attempts: 4, analysed: 1, days: 0 }, b)).toEqual({ better: [], worse: [] });
+    const now = new Date(2026, 11, 23, 12).getTime() / 1000, g = games.map((x, i) => ({ ...x, endTime: now - i * 86400 })), at = Array.from({ length: 20 }, (_, i) => ({ date: addDays('2026-12-14', i < 10 ? 0 : 7), card: 'x' + i, ok: i % 10 < (i < 10 ? 5 : 8) }));
+    const a = week('2026-12-21', g, an, at, ['2026-12-22']), b = week('2026-12-14', g, an, at, []); expect(a.games).toBe(3); expect(b.games).toBe(7); expect(a.win + a.draw + a.loss).toBe(3); expect(compare(a, b).better.join()).toContain('del 50 % al 80 %'); expect(compare({ ...a, attempts: 4, analysed: 1, pace: {}, days: 0 }, b)).toEqual({ better: [], worse: [] });
   });
   it('el motiu dominant demana almenys 5 marques', () => { expect(mainReason({ a: 'novist' })).toBeNull(); expect(mainReason({ a: 'novist', b: 'novist', c: 'novist', d: 'pressa', e: 'calcul' })).toBe('novist'); });
 });
