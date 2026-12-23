@@ -1,5 +1,6 @@
 import { Chess } from 'chess.js';
 import { catalan } from './core.ts';
+import { thumb } from './aspecte.ts';
 import { courseOf, CURSOS, type Curs, type Mark } from './cursos.ts';
 import { $, app, board, esc, go, kv, S, X } from './main.ts';
 import { devs, lessonDone, pantalles, startGame } from './pantalles.ts';
@@ -18,7 +19,7 @@ function list() {
   const n = new Map<Curs, { n: number; pts: number }>();
   for (const g of S.games) { const c = courseOf(g); if (c) { const o = n.get(c) ?? { n: 0, pts: 0 }; o.n++; o.pts += g.result === 'win' ? 1 : g.result === 'draw' ? 0.5 : 0; n.set(c, o); } }
   const mine = [...n].sort((a, b) => b[1].n - a[1].n).map(x => x[0]), rest = CURSOS.filter(c => !n.has(c));
-  const row = (c: Curs) => { const p = n.get(c), d = S.courses[c.id]; return `<li><button class="item" data-x="curs:${c.id}"><span class="tick ${d ? 'on' : ''}">${d ? '✓' : ''}</span><span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}</span></span><span class="small">${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
+  const row = (c: Curs) => { const p = n.get(c), d = S.courses[c.id]; return `<li><button class="item pic" data-x="curs:${c.id}">${thumb(upTo(c, c.steps.length).fen(), c.side, !!d)}<span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}</span></span><span class="small">${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
   const block = (t: string, l: Curs[]) => (l.length ? `<section class="stackv" style="gap:2px"><h2>${t}</h2><ul class="list">${l.map(row).join('')}</ul></section>` : '');
   app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Entén les obertures</h1><p class="mut">Lliçons curtes per saber què busca cada obertura, no només quines jugades té. Es fan movent les peces, i acabar-ne una compta com a pràctica del pla diari.</p></div>${block('Les que jugues', mine)}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}</div>`;
 }

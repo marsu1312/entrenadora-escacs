@@ -5,6 +5,7 @@ import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
 import { nom } from './noms.ts';
+import { piece, play, thumb } from './aspecte.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
 import { CLASS, compare, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
@@ -21,14 +22,14 @@ export function puzzles(n: number, focus?: string): Card[] {
 /* ---------- Entrena: portada ---------- */
 export function hub() {
   const due = [...S.cards.values()].filter(c => c.due <= dayStr()).length, dv = devs(), ok = FINALS.filter(f => S.finals[f.id]).length;
-  const item = (attr: string, name: string, sub: string) => `<li><button class="item plain" ${attr}><span><b>${name}</b><span class="mut">${sub}</span></span><span aria-hidden="true">→</span></button></li>`;
-  app.innerHTML = `<div class="wrap stackv"><h1>Què vols entrenar?</h1><ul class="list">
-  ${item('data-a="train"', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'exercici pendent' : 'exercicis pendents'} de les teves partides, amb alguns problemes nous.` : 'Problemes nous triats pels teus punts febles.')}
-  ${item('data-x="problemes"', 'Problemes', `Deu problemes al teu nivell (${S.level || startLevel(elo())}).${weak[0] && FOCUS[weak[0].id] ? ' La majoria, del que més et costa.' : ''}`)}
-  ${item('data-x="llicons"', 'Entén les obertures', `La idea i el pla de cada una, movent les peces. ${Object.keys(S.courses).length} de ${CURSOS.length} lliçons fetes.`)}
-  ${item('data-x="vista:obertures"', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'} del bon camí.` : 'Quan hi hagi partides analitzades, veuràs on et desvies.')}
-  ${item('data-x="vista:finals"', 'Finals bàsics', `${ok} de ${FINALS.length} superats.`)}
-  ${item('data-x="partida"', 'Partida contra el motor', 'Des del començament, al nivell que triïs.')}</ul></div>`;
+  const item = (attr: string, p: string, name: string, sub: string) => `<li><button ${attr}><b>${name}</b><span>${sub}</span>${piece(p)}</button></li>`;
+  app.innerHTML = `<div class="wrap stackv"><h1>Què vols entrenar?</h1><ul class="tiles">
+  ${item('data-a="train"', 'n', 'Exercicis d’avui', due ? `${due} ${due === 1 ? 'pendent' : 'pendents'}, de les teves partides` : 'Problemes nous per als teus punts febles')}
+  ${item('data-x="problemes"', 'q', 'Problemes', `${weak[0] && FOCUS[weak[0].id] ? 'Deu, sobretot del que més et costa' : 'Deu al teu nivell'}. Nivell ${S.level || startLevel(elo())}`)}
+  ${item('data-x="llicons"', 'b', 'Entén les obertures', `La idea i el pla. ${Object.keys(S.courses).length} de ${CURSOS.length} fetes`)}
+  ${item('data-x="vista:obertures"', 'p', 'Practica les obertures', dv.length ? `${dv.length} ${dv.length === 1 ? 'posició on et desvies' : 'posicions on et desvies'}` : 'Veuràs on et desvies')}
+  ${item('data-x="vista:finals"', 'k', 'Finals bàsics', `${ok} de ${FINALS.length} superats`)}
+  ${item('data-x="partida"', 'r', 'Partida contra el motor', 'Al nivell que triïs')}</ul></div>`;
 }
 
 /* ---------- Jugar contra el motor ---------- */
@@ -79,16 +80,17 @@ function joc() {
   const v = p.over ? verdict(p.goal!, p.result, p.start, p.now) : null, bad = p.log.filter(x => x.drop >= 10).sort((a, b) => b.drop - a.drop).slice(0, 3), h = p.chess.history({ verbose: true }), last = h.at(-1);
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div>${h.length ? `<p class="small mut" style="text-align:center">${esc(h.slice(-6).map(x => catalan(x.san)).join(' '))}</p>` : ''}</div><div class="stackv"><h1 style="font-size:calc(30px*var(--k))">${esc(p.title)}</h1>
   <div class="say" aria-live="polite">${p.error ? `<p>${p.error}</p>` : v ? `<h3 class="${v.ok ? 'good' : 'bad'}">${v.title}</h3><p>Has començat amb un ${Math.round(p.start)} % de probabilitat de guanyar i acabes amb un ${Math.round(p.now)} %.</p>${bad.length ? `<p>${bad.length === 1 ? 'La jugada que t’ha costat més:' : 'Les jugades que t’han costat més:'}</p><ul class="why">${bad.map(x => `<li>${x.no} ${esc(catalan(x.san))}: era millor ${esc(catalan(x.best))}.</li>`).join('')}</ul>` : p.log.length ? '<p>No has fet cap error important.</p>' : ''}` : `<p>${p.goal ? GOAL[p.goal] : 'Preparo la posició…'}</p>${p.tip ? `<p>${esc(p.tip)}</p>` : ''}<p><b>${p.busy ? 'El motor pensa…' : `Et toca. Portes ${p.side === 'white' ? 'blanques' : 'negres'}.`}</b></p>`}</div>
-  ${p.over || p.error ? `<div class="row"><button data-x="repeteix">Torna-ho a provar</button><button class="alt" data-x="surt">${p.back === 'entrena' && S.sess ? 'Torna a l’exercici' : p.back === 'partida' ? 'Torna a la partida' : p.back === 'avui' ? 'Continua el pla' : 'Surt'}</button></div>` : `<div class="row"><button class="alt" data-x="desfes" ${p.busy || !p.log.length ? 'disabled' : ''}>Desfés</button><button class="alt" data-x="pista" ${p.busy || p.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-x="acaba" ${p.busy || !p.log.length ? 'disabled' : ''}>Acaba i valora</button><button class="alt" data-x="surt">Surt</button></div>`}
+  ${p.over || p.error ? `<div class="row"><button data-x="repeteix">Torna-ho a provar</button><button class="alt" data-x="surt">${p.back === 'entrena' && S.sess ? 'Torna a l’exercici' : p.back === 'partida' ? 'Torna a la partida' : p.back === 'avui' ? 'Continua el pla' : 'Surt'}</button></div>` : `<div class="row"><button class="alt" data-x="desfes" ${p.busy || !p.log.length ? 'disabled' : ''}>Desfés</button><button class="alt" data-x="pista" ${p.busy || p.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-x="acaba" ${p.busy || !p.log.length ? 'disabled' : ''}>Acaba i valora</button></div>`}
   ${p.fen === START && !p.log.length && !p.error ? `<div class="stackv" style="gap:6px"><b>El teu color</b><div class="row tabs"><button data-x="color:white" aria-pressed="${p.side === 'white'}">Blanques</button><button data-x="color:black" aria-pressed="${p.side === 'black'}">Negres</button></div></div>` : ''}
-  ${p.final ? '<p class="mut small">Als finals, el motor juga sempre al màxim.</p>' : `<div class="stackv" style="gap:6px"><b>Nivell del rival</b><div class="row tabs">${(Object.keys(LEVELS) as Level[]).map(k => `<button data-x="nivell:${k}" aria-pressed="${k === p.level}">${LEVELS[k]}</button>`).join('')}</div><p class="mut small">Els nivells són aproximats.</p></div>`}</div></div>`;
+  ${p.final ? '<p class="mut small">Als finals, el motor juga sempre al màxim.</p>' : `<div class="stackv" style="gap:6px"><b>Nivell del rival</b><div class="row tabs compact">${(Object.keys(LEVELS) as Level[]).map(k => `<button data-x="nivell:${k}" aria-pressed="${k === p.level}">${LEVELS[k]}</button>`).join('')}</div><p class="mut small">Els nivells són aproximats.</p></div>`}</div></div>`;
   const b = board($('#b'), p.chess.fen(), { side: p.side, last: last?.lan, play: p.busy || p.over || p.error ? undefined : u => { move(p, u); } });
   if (p.hint) b.setAutoShapes([{ orig: p.hint.slice(0, 2) as any, dest: p.hint.slice(2, 4) as any, brush: 'green' }]);
 }
 
 /* ---------- Finals ---------- */
 function finals() {
-  app.innerHTML = `<div class="wrap stackv"><h1>Finals bàsics</h1><p class="mut">Juga cada posició fins al final contra el motor. Són els que surten més i els que decideixen partides.</p><ul class="list">${FINALS.map(f => { const n = S.finals[f.id]; return `<li><button class="item" data-x="final:${f.id}"><span class="tick ${n ? 'on' : ''}">${n ? '✓' : ''}</span><span><b>${f.name}</b><span class="mut">${f.goal === 'guanyar' ? 'Guanyar' : 'Fer taules'} amb ${f.side === 'white' ? 'blanques' : 'negres'}</span></span><span class="small">${n ? `${n} ${n === 1 ? 'cop' : 'cops'}` : ''}</span></button></li>`; }).join('')}</ul></div>`;
+  const nextF = FINALS.find(f => !S.finals[f.id]);
+  app.innerHTML = `<div class="wrap stackv"><h1>Finals bàsics</h1><p class="mut">Juga cada posició fins al final contra el motor. Comença per dalt: els primers són els més bàsics.</p><ul class="list">${FINALS.map(f => { const n = S.finals[f.id]; return `<li><button class="item pic" data-x="final:${f.id}">${thumb(f.fen, f.side, !!n)}<span><b>${f.name}</b><span class="mut">${f.goal === 'guanyar' ? 'Guanyar' : 'Fer taules'} amb ${f.side === 'white' ? 'blanques' : 'negres'}</span></span><span class="small">${n ? `${n} ${n === 1 ? 'cop' : 'cops'}` : f === nextF ? '<b class="good">Ara toca</b>' : ''}</span></button></li>`; }).join('')}</ul></div>`;
 }
 
 /* ---------- Obertures ---------- */
@@ -101,7 +103,7 @@ function obertures() {
   if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${nom(d.opening)} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
   const count = (k: Deviation[]) => S.games.filter(g => g.opening === k[0].opening && g.color === k[0].color).length;
   app.innerHTML = `<div class="wrap stackv"><h1>Practica les obertures</h1><p class="mut">${l.length ? 'La primera jugada de cada partida on perds terreny. Practica-la des del començament fins que et surti sola.' : S.an.size ? 'No he trobat cap desviació important a les teves obertures.' : 'Encara no hi ha partides analitzades.'}</p>
-  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Hi perds uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
+  ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Et costa uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
 }
 /** Juga sol les respostes del rival fins que torna a tocar a la persona. */
 function advance() { const x = D!; while (x.i < x.d.line.length && x.chess.turn() !== (x.d.color === 'white' ? 'w' : 'b')) playUci(x.chess, x.d.line[x.i++]); }
@@ -129,7 +131,7 @@ async function drillMove(u: string) {
     return drill();
   }
   if (!S.drills[x.d.id]?.solutions) { x.busy = true; drill(); await key(x); x.busy = false; if (D !== x || S.view !== 'obertures') return; if (S.drills[x.d.id].skip) return drill(); }
-  if (S.drills[x.d.id].solutions!.includes(u)) { drillEnd(x, u, !x.failed); } else { x.note = `<b class="bad">${say(u)} no és la millor.</b> ${u === x.d.mistake.played ? 'És la que jugues normalment.' : 'Torna-ho a provar.'}`; if (!x.failed) { x.failed = true; score(x, false); } }
+  if (S.drills[x.d.id].solutions!.includes(u)) { play('be'); drillEnd(x, u, !x.failed); } else { play('mal'); x.note = `<b class="bad">${say(u)} no és la millor.</b> ${u === x.d.mistake.played ? 'És la que jugues normalment.' : 'Torna-ho a provar.'}`; if (!x.failed) { x.failed = true; score(x, false); } }
   drill();
 }
 function score(x: NonNullable<typeof D>, ok: boolean) { const s = S.drills[x.d.id]; saveDrill(x.d.id, { ...s, ...(({ box, due, seen }) => ({ box, due, seen }))(review(s as unknown as Card, ok, dayStr())) }); S.attempts.push({ date: dayStr(), card: `obertura:${x.d.id}`, ok }); kv('attempts', S.attempts); }
