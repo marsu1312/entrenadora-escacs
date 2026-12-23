@@ -16,7 +16,7 @@ import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
 import { dailyExtra, hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import { keepAwake, offline } from './mobil.ts';
-import type { Analysis, Attempt, Card, DayPlan, Game, Mistake } from './types.ts';
+import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -32,8 +32,10 @@ export const S = {
   user: '', demo: false, db: null as DB | null, games: [] as Game[], an: new Map<string, Analysis>(), cards: new Map<string, Card>(), attempts: [] as Attempt[],
   plan: null as DayPlan | null, days: [] as string[], months: [] as string[], limit: BATCH, lastSync: 0, bad: new Set<string>(),
   syncing: false, paused: false, running: false, msg: '', progress: '', view: 'avui', gameId: '', at: 0, focus: '', sess: null as Sess | null, cls: '', shown: 40,
-  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '',
+  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', prefs: { size: 'normal', plan: 'complet' } as Prefs,
 };
+const SCALE: Record<Prefs['size'], number> = { normal: 1, gran: 1.18, 'molt-gran': 1.35 };
+function applySize() { const r = document.documentElement; r.style.setProperty('--k', String(SCALE[S.prefs.size] ?? 1)); r.toggleAttribute('data-big', S.prefs.size !== 'normal'); }
 interface Sess { list: Card[]; i: number; failed: boolean; solved: boolean; tries: number; ok: number; total: number; note: string; hint: boolean; showed: boolean; step: number; alt?: string; wait: boolean; puzzles?: boolean }
 export let weak: Weakness[] = [], cg: Api | null = null, epoch = 0;
 export const kv = (k: string, v: unknown) => S.db!.put('kv', [[k, v]]).catch(() => { S.msg = 'No s’han pogut desar les dades en aquest navegador. Fes una còpia des de Configuració.'; status(); });
@@ -45,7 +47,7 @@ async function load(user: string) {
   S.games = (await db.all<Game>('games')).map(x => x[1]); (await db.all<Analysis>('analyses')).forEach(([k, v]) => S.an.set(k, v)); (await db.all<Card>('cards')).forEach(([k, v]) => S.cards.set(k, v));
   const m = new Map(await db.all<any>('kv'));
   S.attempts = m.get('attempts') ?? []; S.plan = m.get('plan') ?? null; S.days = m.get('days') ?? []; S.months = m.get('months') ?? []; S.limit = m.get('limit') ?? BATCH; S.lastSync = m.get('lastSync') ?? 0;
-  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.weekSeen = m.get('setmana') ?? '';
+  S.reasons = m.get('motius') ?? {}; S.drills = m.get('obertures') ?? {}; S.finals = m.get('finals') ?? {}; S.level = m.get('nivell') ?? 0; S.solved = m.get('resolts') ?? 0; S.seen = new Set(m.get('vistos') ?? []); S.weekSeen = m.get('setmana') ?? ''; S.prefs = { size: 'normal', plan: 'complet', ...m.get('prefs') }; applySize();
   if (demo && !S.games.length) {
     const d = (await import('./demo.json')).default as unknown as { games: Game[]; analyses: Analysis[]; cards: Card[] }, now = Date.now() / 1000;
     await addGames(d.games.map(g => ({ ...g, endTime: now + g.endTime })));
@@ -65,17 +67,22 @@ function refresh() { weak = diagnose(S.games, S.an); ensurePlan(); }
 const cardsToday = (n: number) => { const own = session([...S.cards.values()], dayStr(), Math.ceil(n * 0.75), weak[0]?.match); return [...own, ...puzzles(n - own.length, weak[0]?.id)]; };
 export const elo = () => S.games.find(g => g.rating && g.timeClass !== 'daily')?.rating ?? 0;
 function ensurePlan() {
-  const t = dayStr();
-  if (S.plan?.date === t && (S.plan.target || S.plan.done || S.plan.complete)) { if (!S.plan.review) { S.plan.review = pickReview(); } if (!S.plan.extra && !S.plan.complete && S.an.size) S.plan.extra = dailyExtra(); return; }
-  S.plan = { date: t, target: cardsToday(8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extra: S.an.size ? dailyExtra() : undefined };
+  const t = dayStr(), short = S.prefs.plan === 'curt';
+  if (S.plan?.date === t && (S.plan.target || S.plan.done || S.plan.complete)) { if (!S.plan.review) { S.plan.review = pickReview(); } if (!short && !S.plan.extra && !S.plan.complete && S.an.size) S.plan.extra = dailyExtra(); return; }
+  S.plan = { date: t, short, target: cardsToday(short ? 5 : 8).length, done: 0, review: pickReview(), reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extra: S.an.size && !short ? dailyExtra() : undefined };
   if (S.an.size) kv('plan', S.plan);
+}
+/** Canviar de pla adapta el d'avui, si encara no està acabat; el que ja és fet compta. */
+function switchPlan(plan: Prefs['plan']) {
+  S.prefs.plan = plan; kv('prefs', S.prefs); const p = S.plan; if (!p || p.complete || !S.an.size) return;
+  p.short = plan === 'curt'; p.target = p.short ? Math.min(5, p.target) : Math.max(p.target, p.done + cardsToday(Math.max(0, 8 - p.done)).length); p.extra = p.short ? undefined : p.extra ?? dailyExtra(); planCheck();
 }
 function pickReview() {
   const done: string[] = JSON.parse(store.get('entrenadora-repassades:' + S.user) ?? '[]'), c = S.games.filter(g => S.an.get(g.id)?.mistakes.some(m => m.sev !== 'imprecisio') && !done.includes(g.id));
   return (c.find(g => g.result === 'loss') ?? c[0])?.id;
 }
 export function planCheck() {
-  const p = S.plan!; const ok = p.done >= p.target && (p.reviewed || !p.review) && (!p.extra || p.extra.done) && p.habitDone;
+  const p = S.plan!; const ok = p.done >= p.target && (p.reviewed || !p.review) && (!p.extra || p.extra.done) && (p.short || p.habitDone);
   if (ok && !p.complete) { p.complete = true; if (!S.days.includes(p.date)) S.days.push(p.date); kv('days', S.days); }
   kv('plan', p);
 }
@@ -180,7 +187,7 @@ export function render(soft = false) {
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
 }
 function welcome() {
-  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo 20 minuts d’entrenament cada dia.</p>
+  app.innerHTML = `<section class="field" style="min-height:100vh"><div class="wrap two"><div class="stackv"><h1>Entrena amb els errors de les teves partides</h1><p>Descarrego les partides acabades dels últims 3 mesos, les analitzo i et preparo un entrenament curt per a cada dia.</p>
   <form id="login" class="stackv"><label for="user">El teu usuari de Chess.com<input id="user" required maxlength="40" pattern="[A-Za-z0-9_\\-]+" autocomplete="off" autocapitalize="none" spellcheck="false"></label><div class="row"><button>Comença</button><button type="button" class="alt" data-a="demo">Prova-ho amb exemples</button></div></form>
   <p class="mut small">Només cal el nom públic, mai la contrasenya. Tot es desa en aquest navegador.</p></div><div class="board" id="b"></div></div></section>`;
   board($('#b'), 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R w KQkq - 1 5', { side: 'white', last: 'g8f6' });
@@ -198,11 +205,11 @@ function avui() {
   app.innerHTML = `<section class="field"><div class="wrap two"><div class="stackv"><h1>${head}</h1>
   <p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.`}</p>
   <div class="row">${left && next ? '<button data-a="train">Comença</button>' : toReview ? '<button data-a="review">Repassa la partida</button>' : x && !x.done ? '<button data-x="extra">Comença la pràctica</button>' : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p></div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
-  <section class="wrap stackv">${weekRow()}<h2>Pla de 20 minuts</h2><ul class="list">
-  <li><button class="item" data-a="train" ${next ? '' : 'disabled'}>${tick(p.done >= p.target)}<span><b>Exercicis per als teus punts febles</b><span class="mut">${p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap'}</span></span><span class="num">8 min</span></button></li>
+  <section class="wrap stackv">${weekRow()}<h2>Pla de ${p.short ? 10 : 20} minuts</h2><ul class="list">
+  <li><button class="item" data-a="train" ${next ? '' : 'disabled'}>${tick(p.done >= p.target)}<span><b>Exercicis per als teus punts febles</b><span class="mut">${p.target ? `${Math.min(p.done, p.target)} de ${p.target} fets` : 'Avui no te’n toca cap'}</span></span><span class="num">${p.short ? 5 : 8} min</span></button></li>
   ${g ? `<li><button class="item" data-a="review">${tick(p.reviewed)}<span><b>Repassa la partida contra ${esc(g.opp)}</b><span class="mut">${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.</span></span><span class="num">5 min</span></button></li>` : ''}
   ${x ? `<li><button class="item" data-x="extra">${tick(x.done)}<span><b>${x.type === 'final' ? 'Practica un final' : 'Practica una obertura'}</b><span class="mut">${esc(x.name)}</span></span><span class="num">5 min</span></button></li>` : ''}
-  <li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li></ul></section>`;
+  ${p.short ? '' : `<li><button class="item" data-a="habit" aria-pressed="${p.habitDone}">${tick(p.habitDone)}<span><b>Objectiu per a la pròxima partida</b><span class="mut">${esc(p.habit)} Marca-ho quan ho hagis fet.</span></span><span class="num">2 min</span></button></li>`}</ul>${p.short ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}</section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
 }
 
@@ -230,7 +237,7 @@ function entrena() {
   const c = s.list[s.i], g = S.games.find(x => x.id === c.gameId), end = s.solved || s.showed, mk = S.an.get(c.gameId)?.mistakes.find(m => m.ply === c.ply), pub = c.gameId === 'lichess';
   const { chess, last } = positionAt(c, s.step), sol = solutionsAt(c, s.step)[0], all = c.steps && s.showed ? c.steps.length : s.step, full = [c.solutions[0], ...(c.steps ?? []).slice(0, all).flatMap(x => [x.reply, x.solutions[0]])], w = new Chess(c.fen), sans = full.map(u => catalan(playUci(w, u)?.san ?? ''));
   const title = s.solved ? (s.failed ? 'Ara sí' : s.step ? 'Combinació completa' : 'Correcte') : `La solució era ${esc(sans.join(' '))}`;
-  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><p class="mut num">${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.list.length}${pub ? ` · dificultat ${c.rate}` : ''}</p><h1 style="font-size:30px">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
+  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><p class="mut num">${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.list.length}${pub ? ` · dificultat ${c.rate}` : ''}</p><h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
   <div id="say" class="say" aria-live="polite">${end ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 class="${s.solved && !s.failed ? 'good' : ''}">${title}</h3><button data-a="next">Següent</button></div>${s.alt ? `<p>${esc(catalan(sanOf(c.fen, s.alt)))} també és bona. La principal era ${esc(sans[0])}.</p>` : s.solved && s.step && !pub ? `<p>${esc(sans.join(' '))}</p>` : ''}${mk ? panel(mk, c.gameId) : `<p>${c.played ? `A la partida vas jugar ${esc(catalan(sanOf(c.fen, c.played)))}. ` : ''}${esc(c.text)}</p>`}${pub ? `<p class="mut small">Solució: ${esc(c.line.map(catalan).join(' '))}. Problema de la base pública de Lichess.</p>` : ''}` : s.wait ? '<p><b class="good">Correcte.</b> Miro si la combinació continua…</p>' : `<p>${s.note || (pub ? 'Troba la millor jugada. Pot ser una combinació de diverses jugades.' : 'Troba la jugada bona. En aquesta posició et vas equivocar.')}</p>`}</div>
   ${end ? '<div class="row"><button class="alt" data-x="continua">Continua contra el motor</button></div>' : s.wait ? '' : `<div class="row"><button class="alt" data-a="hint" ${s.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-a="show">Mostra la solució</button></div>`}
   ${g ? `<p class="mut small">Partida contra ${esc(g.opp)}, ${date(g.endTime)}</p>` : ''}</div></div>`;
@@ -289,7 +296,7 @@ function partida() {
   }
   const w = a ? a.win[Math.min(S.at, a.win.length - 1)] : 50, me = Math.round(g.color === 'white' ? w : 100 - w), num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`, last = key.length > 0 && m === key.at(-1), nx = key.find(x => x.ply > S.at);
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div><div class="row" style="justify-content:center"><button class="alt" data-s="-1" ${S.at ? '' : 'disabled'} aria-label="Jugada anterior">←</button><span class="num">${S.at < h.length ? `${num(S.at)} ${esc(catalan(h[S.at].san))}` : 'Final'}</span><button class="alt" data-s="1" ${S.at < h.length ? '' : 'disabled'} aria-label="Jugada següent">→</button></div></div>
-  <div class="stackv"><div><h1 style="font-size:32px">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(g.opening)} · ${date(g.endTime)}</p></div>
+  <div class="stackv"><div><h1 style="font-size:calc(32px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(g.opening)} · ${date(g.endTime)}</p></div>
   ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p><div class="bar"><i style="width:${me}%"></i></div></div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
   ${m ? `<div class="say"><h3 class="${m.sev === 'greu' ? 'bad' : ''}">${{ greu: 'Error greu', error: 'Error', imprecisio: 'Imprecisió' }[m.sev]}: ${num(m.ply)} ${esc(catalan(h[m.ply].san))}</h3>${panel(m, g.id)}<p class="mut small">${m.spent !== undefined ? `Hi vas pensar ${Math.round(m.spent)} s. ` : ''}Fletxa vermella: la teva jugada. Verda: la millor.</p></div>` : ''}
   ${key.length ? `<h3>Moments clau</h3><div class="moments">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
@@ -310,7 +317,7 @@ function chart(id: string, title: string, pts: Pt[], fmt: (n: number) => string,
   const svg = el.querySelector('svg')!, tip = $('.tip', el), ys = pts.map(p => p.y); let lo = zero ? 0 : Math.min(...ys), hi = Math.max(...ys); if (hi === lo) hi = lo + 1; const pad = zero ? 0 : (hi - lo) * 0.1; lo -= pad; hi += (hi - lo) * 0.08;
   const say = (i: number) => (tip.innerHTML = `<b class="num">${fmt(pts[i].y)}</b> <span class="mut">${esc(pts[i].x)}</span>`);
   const draw = () => {
-    const W = svg.clientWidth || 340, H = 210, L = 46, X = (i: number) => L + (i / (pts.length - 1)) * (W - L - 10), Y = (v: number) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 40), t = [0, 0.5, 1].map(f => lo + (hi - lo) * 0.92 * f);
+    const W = svg.clientWidth || 340, H = 210, L = 46 * (SCALE[S.prefs.size] ?? 1), X = (i: number) => L + (i / (pts.length - 1)) * (W - L - 10), Y = (v: number) => 10 + (1 - (v - lo) / (hi - lo)) * (H - 40), t = [0, 0.5, 1].map(f => lo + (hi - lo) * 0.92 * f);
     svg.innerHTML = t.map(v => `<line x1="${L}" x2="${W}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="0" y="${Y(v) + 4}">${fmt(v)}</text>`).join('') + `<path d="M${pts.map((p, i) => `${X(i).toFixed(1)} ${Y(p.y).toFixed(1)}`).join('L')}" fill="none" stroke="var(--act)" stroke-width="2" stroke-linejoin="round"/><text x="${L}" y="${H - 6}">${esc(pts[0].x)}</text><text x="${W - 4}" y="${H - 6}" text-anchor="end">${esc(pts.at(-1)!.x)}</text><line class="cross" y1="10" y2="${H - 30}" stroke="var(--mut)" visibility="hidden"/><circle r="5" cx="${X(pts.length - 1)}" cy="${Y(ys.at(-1)!)}" fill="var(--act)" stroke="var(--bg)" stroke-width="2"/>`;
     const mv = (i: number, on: boolean) => { const l = svg.querySelector('.cross')!, c = svg.querySelector('circle')!; l.setAttribute('visibility', on ? 'visible' : 'hidden'); l.setAttribute('x1', `${X(i)}`); l.setAttribute('x2', `${X(i)}`); c.setAttribute('cx', `${X(i)}`); c.setAttribute('cy', `${Y(pts[i].y)}`); say(i); };
     svg.onpointermove = svg.onpointerdown = e => { const i = Math.round(((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - 10)) * (pts.length - 1)); mv(Math.max(0, Math.min(pts.length - 1, i)), true); };
@@ -332,6 +339,8 @@ function progres() {
 function configuracio() {
   app.innerHTML = `<div class="wrap stackv" style="max-width:680px;gap:32px"><h1>Configuració</h1>
   <section class="stackv"><h2>${S.demo ? 'Estàs veient l’exemple' : esc(S.user)}</h2><p class="mut">${S.demo ? 'El que facis aquí no es barreja amb les teves dades.' : S.lastSync ? `Última sincronització: ${new Date(S.lastSync).toLocaleString('ca', { dateStyle: 'medium', timeStyle: 'short' })}` : 'Encara no s’ha sincronitzat.'}</p><div class="row">${S.demo ? '' : '<button data-a="sync">Sincronitza ara</button>'}<button class="${S.demo ? '' : 'alt'}" data-a="leave">Canvia d’usuari</button></div></section>
+  <section class="stackv"><h2>Mida de la lletra</h2><div class="row tabs">${([['normal', 'Normal'], ['gran', 'Gran'], ['molt-gran', 'Molt gran']] as const).map(([k, n]) => `<button data-x="lletra:${k}" aria-pressed="${S.prefs.size === k}">${n}</button>`).join('')}</div></section>
+  <section class="stackv"><h2>Pla diari</h2><div class="row tabs"><button data-x="pla:curt" aria-pressed="${S.prefs.plan === 'curt'}">10 minuts</button><button data-x="pla:complet" aria-pressed="${S.prefs.plan === 'complet'}">20 minuts</button></div><p class="mut">${S.prefs.plan === 'curt' ? 'Cinc exercicis i una partida per repassar.' : 'Vuit exercicis, una partida per repassar, una pràctica d’obertura o de final i un objectiu.'}${S.plan?.complete ? ' El pla d’avui ja està fet: si canvies, es notarà demà.' : ''}</p></section>
   ${S.demo ? '' : `<section class="stackv"><h2>Importa partides en PGN</h2><p>Si la sincronització falla, descarrega les partides des del teu arxiu de Chess.com i obre aquí el fitxer.</p><label for="pgnf">Fitxer PGN<input id="pgnf" type="file" accept=".pgn,.txt"></label><label for="pgnt">O enganxa el text<textarea id="pgnt" rows="4"></textarea></label><div><button class="alt" data-a="pgn">Importa el text</button></div><p id="pgnm" role="status"></p></section>`}
   <section class="stackv"><h2>Còpia de seguretat</h2><p>Les dades només són en aquest navegador. Fes-ne una còpia per passar-les a un altre dispositiu.</p><div class="row"><button data-a="export">Descarrega la còpia</button></div><label for="imp">Restaura una còpia<input id="imp" type="file" accept=".json"></label><p id="impm" role="status"></p></section>
   <p class="mut small">Programari lliure (GPL-3.0). Anàlisi amb Stockfish 19. Problemes de la base pública de Lichess (CC0). No està afiliada a Chess.com. Només analitza partides acabades.</p></div>`;
@@ -370,6 +379,7 @@ export const ACT: Record<string, () => void> = {
 };
 /** Accions amb argument: data-x="nom:argument". */
 export const X: Record<string, (arg: string) => void> = {
+  lletra: k => { S.prefs.size = k as Prefs['size']; kv('prefs', S.prefs); applySize(); render(); }, pla: k => { switchPlan(k as Prefs['plan']); render(); },
   hub: () => { S.sess = null; go('entrena'); }, problemes: () => { startPuzzles(); go('entrena'); },
   continua: () => { const p = endPosition(); if (new Chess(p.fen).isGameOver()) { S.sess!.note = ''; ACT.next(); } else startGame({ fen: p.fen, side: p.side, back: 'entrena' }); },
   desde: a => { const [fen, side] = a.split('|'); startGame({ fen, side: side as Game['color'], back: 'partida' }); },
