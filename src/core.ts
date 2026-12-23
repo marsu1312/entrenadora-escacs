@@ -1,4 +1,5 @@
 import { Chess, type Move } from 'chess.js';
+import { nom } from './noms.ts';
 import type { Attempt, Analysis, Card, Game, Kind, Line, Mistake, Phase, Severity } from './types.ts';
 
 /* ---------- Probabilitat de victòria i gravetat ---------- */
@@ -258,7 +259,7 @@ export function diagnose(games: Game[], an: Map<string, Analysis>, theme: (m: Mi
   for (const o of openings(games)) {
     if (o.n < 5 || avg - o.score < 0.12) continue;
     const gs = games.filter(g => g.opening === o.name && g.color === o.color);
-    out.push({ id: `obertura-${o.color}-${o.name}`, title: `${o.name} amb ${o.color === 'white' ? 'blanques' : 'negres'} et va malament`, stat: `Hi treus el ${pct(o.score * 100)} dels punts en ${o.n} partides; la teva mitjana és del ${pct(avg * 100)}.`, advice: 'Repassa les derrotes i mira en quina jugada comences a estar pitjor.', habit: `Repassa les primeres 10 jugades de la teva última derrota amb ${o.name}.`, cost: ((avg - o.score) * 100 * o.n) / games.length, refs: gs.filter(g => g.result === 'loss').slice(0, 3).map(g => ({ game: g.id })), match: c => gs.some(g => g.id === c.gameId) });
+    out.push({ id: `obertura-${o.color}-${o.name}`, title: `${nom(o.name)} amb ${o.color === 'white' ? 'blanques' : 'negres'} et va malament`, stat: `Hi treus el ${pct(o.score * 100)} dels punts en ${o.n} partides; la teva mitjana és del ${pct(avg * 100)}.`, advice: 'Repassa les derrotes i mira en quina jugada comences a estar pitjor.', habit: `Repassa les primeres 10 jugades de la teva última derrota amb ${nom(o.name)}.`, cost: ((avg - o.score) * 100 * o.n) / games.length, refs: gs.filter(g => g.result === 'loss').slice(0, 3).map(g => ({ game: g.id })), match: c => gs.some(g => g.id === c.gameId) });
   }
   return out.sort((a, b) => b.cost - a.cost);
 }

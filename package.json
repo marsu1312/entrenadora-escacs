@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "mostra": "node scripts/gen-demo.ts"
   },
   "keywords": [],

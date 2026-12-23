@@ -7,6 +7,8 @@ import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
 import { analyse, catalan, dayStr, firstTries, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
+import { CURSOS } from './cursos.ts';
+import { FINALS } from './finals.ts';
 import { DB, STORES } from './db.ts';
 import { clue, comment, goodMoves, refute, rivalErrors, type Comment } from './comenta.ts';
 import { detail, lines, themeOf, threats } from './explica.ts';
@@ -15,9 +17,10 @@ import { accepts, extend, positionAt, solutionsAt } from './combinacio.ts';
 import { mainReason, REASON, type Reason } from './setmana.ts';
 import type { Drill } from './obertures.ts';
 import { adjust, startLevel } from './problemes.ts';
-import { dailyExtra, hub, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
-import './formacio.ts';
-import { keepAwake, keepData, offline } from './mobil.ts';
+import { dailyExtra, hub, inDrill, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
+import { inLesson } from './formacio.ts';
+import { nom } from './noms.ts';
+import { keepAwake, keepData, offline, watchVersion } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
 
@@ -34,7 +37,7 @@ export const S = {
   user: '', demo: false, db: null as DB | null, games: [] as Game[], an: new Map<string, Analysis>(), cards: new Map<string, Card>(), attempts: [] as Attempt[],
   plan: null as DayPlan | null, days: [] as string[], months: [] as string[], limit: BATCH, lastSync: 0, bad: new Set<string>(),
   syncing: false, paused: false, running: false, msg: '', progress: '', view: 'avui', gameId: '', at: 0, focus: '', sess: null as Sess | null, cls: '', shown: 40,
-  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', saved: '', courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
+  reasons: {} as Record<string, Reason>, drills: {} as Record<string, Drill>, finals: {} as Record<string, number>, level: 0, solved: 0, seen: new Set<string>(), weekSeen: '', saved: '', update: false, courses: {} as Record<string, number>, prefs: { size: 'normal', plan: 'complet' } as Prefs,
 };
 const SCALE: Record<Prefs['size'], number> = { normal: 1, gran: 1.18, 'molt-gran': 1.35 };
 function applySize() { const r = document.documentElement; r.style.setProperty('--k', String(SCALE[S.prefs.size] ?? 1)); r.toggleAttribute('data-big', S.prefs.size !== 'normal'); }
@@ -160,7 +163,7 @@ export function panel(m: Mistake, game: string) {
   const d = detail(m), P = esc(catalan(sanOf(m.fen, m.played))), G = esc(catalan(sanOf(m.fen, m.best))), ul = (x: string[]) => x.map(t => `<li>${esc(t)}</li>`).join('');
   return `<p>${esc(d.lead)}</p><h4>Què falla amb ${P}</h4><ul class="why"><li id="tbad" hidden></li>${ul(d.bad)}</ul><h4>Per què ${G} és millor</h4><ul class="why">${ul(d.good)}<li id="tgood" hidden></li></ul>
   <p><b>Per la pròxima:</b> ${esc(d.tip)}</p><h4>Mira-ho al tauler</h4><div class="row tabs"><button data-v="bad" aria-pressed="false">Després de ${P}</button><button data-v="good" aria-pressed="false">Amb ${G}</button></div><div id="var"></div>
-  <h4>Per què et va passar?</h4><div class="row tabs">${(Object.keys(REASON) as Reason[]).map(k => `<button data-r="${esc(`${k}|${game}:${m.ply}`)}" aria-pressed="${S.reasons[`${game}:${m.ply}`] === k}">${REASON[k].short}</button>`).join('')}</div>`;
+  <h4>Per què et va passar?</h4><div class="row tabs compact">${(Object.keys(REASON) as Reason[]).map(k => `<button data-r="${esc(`${k}|${game}:${m.ply}`)}" aria-pressed="${S.reasons[`${game}:${m.ply}`] === k}">${REASON[k].short}</button>`).join('')}</div>`;
 }
 /** Les amenaces es calculen en obrir l'error; la resta de l'explicació surt a l'instant. */
 export async function wire(m: Mistake, side: Game['color']) {
@@ -212,15 +215,26 @@ function goodChips(g: Game, h: Move[]) {
 const NAV = [['avui', 'Avui'], ['entrena', 'Entrena'], ['partides', 'Partides'], ['diagnostic', 'Diagnòstic'], ['progres', 'Progrés']];
 export function status() {
   const busy = S.syncing || S.running, left = S.user && !S.demo ? pending().length : 0, el = $('#status');
-  const act = S.running && !S.paused ? '<button class="link" data-a="pause">Atura</button>' : S.paused && left ? '<button class="link" data-a="resume">Reprèn</button>' : S.msg ? '<button class="link" data-a="clear">D’acord</button>' : '';
-  const text = S.demo ? 'Dades d’exemple: partides generades per ordinador.' : S.paused && left && !S.msg ? `Anàlisi aturada · ${left} pendents` : busy ? S.progress : S.msg;
+  const act = S.running && !S.paused ? '<button class="link" data-a="pause">Atura</button>' : S.paused && left ? '<button class="link" data-a="resume">Reprèn</button>' : S.msg ? '<button class="link" data-a="clear">D’acord</button>' : S.update && !busy ? '<button class="link" data-a="reload">Actualitza</button>' : '';
+  const text = S.demo ? 'Dades d’exemple: partides generades per ordinador.' : S.paused && left && !S.msg ? `Anàlisi aturada · ${left} pendents` : busy ? S.progress : S.msg || (S.update ? 'Hi ha una versió nova de l’app.' : '');
   el.innerHTML = S.user && text ? `<div><span>${esc(text)}</span>${S.demo ? '<button class="link" data-a="leave">Posa el meu usuari</button>' : act}</div>` : '';
+}
+/** A les pantalles interiors, el títol deixa lloc al botó de tornar: a la pantalla d'inici del mòbil no n'hi ha cap altre. */
+function header() {
+  const back = ['joc', 'obertures', 'finals', 'formacio', 'partida', 'setmana', 'configuracio'].includes(S.view) || (S.view === 'entrena' && S.sess);
+  $('#top').innerHTML = S.user ? `<div>${back ? '<button class="back" data-a="back"><span aria-hidden="true">←</span> Torna</button>' : '<b>Entrenadora d’escacs</b>'}${S.view === 'configuracio' ? '' : `<a href="#configuracio">${S.demo ? 'Exemple' : esc(S.user)} · Configuració</a>`}</div>` : '';
+}
+let from = 'partides';
+function goBack() {
+  const v = S.view;
+  if (v === 'joc') X.surt(''); else if (v === 'obertures' && inDrill()) X.llista(''); else if (v === 'formacio' && inLesson()) X.llicons(''); else if (v === 'entrena') X.hub('');
+  else go(v === 'partida' ? from : v === 'setmana' ? 'progres' : v === 'configuracio' ? 'avui' : 'entrena');
 }
 /** soft: actualització de fons; no toca les pantalles on s'està jugant o escrivint. */
 export function render(soft = false) {
   status(); if (soft && !['avui', 'partides', 'diagnostic', 'progres'].includes(S.view)) return;
   cg?.destroy(); cg = null;
-  $('#top').innerHTML = S.user ? `<div><b>Entrenadora d’escacs</b><a href="#configuracio">${S.demo ? 'Exemple' : esc(S.user)} · Configuració</a></div>` : '';
+  header();
   $('#nav').innerHTML = S.user ? NAV.map(([k, n]) => `<a href="#${k}" ${k === S.view || (k === 'partides' && S.view === 'partida') || (k === 'entrena' && ['joc', 'obertures', 'finals', 'formacio'].includes(S.view)) || (k === 'progres' && S.view === 'setmana') ? 'aria-current="page"' : ''}>${n}</a>`).join('') : '';
   if (!S.user) return welcome();
   ({ avui, entrena, partides, partida, diagnostic, progres, configuracio, ...pantalles } as Record<string, () => void>)[S.view]();
@@ -241,7 +255,7 @@ function avui() {
   const p = S.plan!, left = Math.max(0, p.target - p.done), next = cardsToday(1)[0], g = S.games.find(x => x.id === p.review), n = streak(S.days, dayStr()), x = p.extra, toReview = !!p.review && !p.reviewed;
   const tick = (on: boolean) => `<span class="tick ${on ? 'on' : ''}">${on ? '✓' : ''}</span>`;
   const head = p.complete ? 'Feina feta per avui' : left ? `Avui et ${left === 1 ? 'toca 1 exercici' : `toquen ${left} exercicis`}` : toReview ? 'Ara, repassa una partida' : x && !x.done ? `Ara, ${EXTRA[x.type].toLowerCase()}` : 'Et queda posar-ho en pràctica';
-  app.innerHTML = `<section class="field"><div class="wrap two"><div class="stackv"><h1>${head}</h1>
+  app.innerHTML = `<section class="field"><div class="wrap two home"><div class="stackv"><h1>${head}</h1>
   <p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.`}</p>
   <div class="row">${left && next ? '<button data-a="train">Comença</button>' : toReview ? '<button data-a="review">Repassa la partida</button>' : x && !x.done ? '<button data-x="extra">Comença la pràctica</button>' : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p></div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
   <section class="wrap stackv">${weekRow()}<h2>Pla de ${p.short ? 10 : 20} minuts</h2><ul class="list">
@@ -269,14 +283,14 @@ function prepare(c: Card): Promise<void> {
   return extending.get(c.id)!;
 }
 function entrena() {
-  const s = S.sess; if (!s) return hub();
+  header(); const s = S.sess; if (!s) return hub();
   if (s.i >= s.list.length) {
     app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>${s.ok} de ${s.total} encertats a la primera</h1><p>${s.ok === s.total ? 'Molt bé. ' : 'Els que has fallat els has repetit al final i tornaran demà. '}${s.puzzles ? `El teu nivell de problemes és ara ${S.level}.` : ''}</p><div class="row">${s.puzzles ? '<button data-x="problemes">Deu problemes més</button><button class="alt" data-x="hub">Torna a Entrena</button>' : '<button data-a="done">Continua el pla</button><button class="alt" data-a="more">Més exercicis</button>'}</div></div></section>`; return;
   }
   const c = s.list[s.i], g = S.games.find(x => x.id === c.gameId), end = s.solved || s.showed, mk = S.an.get(c.gameId)?.mistakes.find(m => m.ply === c.ply), pub = c.gameId === 'lichess';
   const { chess, last } = positionAt(c, s.step), sol = solutionsAt(c, s.step)[0], all = c.steps && s.showed ? c.steps.length : s.step, full = [c.solutions[0], ...(c.steps ?? []).slice(0, all).flatMap(x => [x.reply, x.solutions[0]])], w = new Chess(c.fen), sans = full.map(u => catalan(playUci(w, u)?.san ?? ''));
   const title = s.solved ? (s.failed ? 'Ara sí' : s.step ? 'Combinació completa' : 'Correcte') : `La solució era ${esc(sans.join(' '))}`;
-  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><p class="mut num">${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.list.length}${pub ? ` · dificultat ${c.rate}` : ''}</p><h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
+  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><p class="mut num">${s.i >= s.total ? `Repetició ${s.i - s.total + 1} de ${s.list.length - s.total}` : `${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.total}`}${pub ? ` · dificultat ${c.rate}` : ''}</p><h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
   <div id="say" class="say" aria-live="polite">${end ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 class="${s.solved && !s.failed ? 'good' : ''}">${title}</h3><button data-a="next">Següent</button></div>${s.alt ? `<p>${esc(catalan(sanOf(c.fen, s.alt)))} també és bona. La principal era ${esc(sans[0])}.</p>` : s.solved && s.step && !pub ? `<p>${esc(sans.join(' '))}</p>` : ''}${mk ? panel(mk, c.gameId) : `<p>${c.played ? `A la partida vas jugar ${esc(catalan(sanOf(c.fen, c.played)))}. ` : ''}${esc(c.text)}</p>`}${pub ? `<p class="mut small">Solució: ${esc(c.line.map(catalan).join(' '))}. Problema de la base pública de Lichess.</p>` : ''}` : s.wait ? '<p><b class="good">Correcte.</b> Miro si la combinació continua…</p>' : `<p>${s.note || (pub ? 'Troba la millor jugada. Pot ser una combinació de diverses jugades.' : 'Troba la jugada bona. En aquesta posició et vas equivocar.')}</p>`}</div>
   ${end ? '<div class="row"><button class="alt" data-x="continua">Continua contra el motor</button></div>' : s.wait ? '' : `<div class="row"><button class="alt" data-a="hint" ${s.hint === 2 ? 'disabled' : ''}>${s.hint ? 'Quina peça?' : 'Pista'}</button><button class="alt" data-a="show">Mostra la solució</button></div>`}
   ${g ? `<p class="mut small">Partida contra ${esc(g.opp)}, ${date(g.endTime)}</p>` : ''}</div></div>`;
@@ -321,11 +335,16 @@ function partides() {
   const cl = [...new Set(S.games.map(g => g.timeClass))]; if (filter !== 'tot' && !cl.includes(filter)) filter = 'tot';
   const l = S.games.filter(g => filter === 'tot' || g.timeClass === filter), wait = S.games.filter(g => !S.an.has(g.id)).length;
   app.innerHTML = `<div class="wrap stackv"><h1>Partides</h1><p class="mut">${S.games.length} partides, ${S.an.size} analitzades.</p><div class="row tabs">${['tot', ...cl].map(k => `<button data-f="${k}" aria-pressed="${k === filter}">${k === 'tot' ? 'Totes' : esc(CLS[k] ?? k)}</button>`).join('')}</div>
-  <ul class="list">${l.slice(0, S.shown).map(g => { const a = S.an.get(g.id), n = a?.mistakes.filter(m => m.sev === 'greu').length ?? 0; return `<li><button class="item" data-g="${esc(g.id)}"><span class="res" title="${RES[g.result]}">${{ win: '1', loss: '0', draw: '½' }[g.result]}</span><span><b>${esc(g.opp)} (${g.oppRating})</b><span class="mut small">${RES[g.result]} · ${esc(g.opening || 'Obertura desconeguda')} · ${date(g.endTime)}</span></span><span class="small">${a ? (n ? `<b class="bad">${n} ${n === 1 ? 'greu' : 'greus'}</b>` : 'Cap greu') : S.bad.has(g.id) ? 'No llegible' : 'Pendent'}</span></button></li>`; }).join('')}</ul>
+  <ul class="list">${l.slice(0, S.shown).map(g => { const a = S.an.get(g.id), n = a?.mistakes.filter(m => m.sev === 'greu').length ?? 0; return `<li><button class="item" data-g="${esc(g.id)}"><span class="res ${g.result}" aria-hidden="true">${{ win: '1', loss: '0', draw: '½' }[g.result]}</span><span><b>${esc(g.opp)} (${g.oppRating})</b><span class="mut small">${RES[g.result]} · ${esc(nom(g.opening) || 'Obertura desconeguda')} · ${date(g.endTime)}</span></span><span class="small">${a ? (n ? `<b class="bad">${n} ${n === 1 ? 'greu' : 'greus'}</b>` : 'Cap greu') : S.bad.has(g.id) ? 'No llegible' : 'Pendent'}</span></button></li>`; }).join('')}</ul>
   <div class="row">${l.length > S.shown ? '<button class="alt" data-a="showmore">Mostra’n més</button>' : ''}${!S.demo && wait && !pending().length ? `<button data-a="analysemore">Analitza ${Math.min(BATCH, wait)} partides més</button>` : ''}</div></div>`;
 }
-function openGame(id: string, ply?: number) { S.gameId = id; const m = S.an.get(id)?.mistakes.filter(x => x.sev !== 'imprecisio') ?? []; S.at = ply ?? m[0]?.ply ?? 0; seen = new Set(); S.view = 'partida'; if (location.hash !== '#partida') location.hash = 'partida'; else render(); }
+function openGame(id: string, ply?: number) { if (S.view !== 'partida') from = ['avui', 'diagnostic'].includes(S.view) ? S.view : 'partides'; S.gameId = id; const m = S.an.get(id)?.mistakes.filter(x => x.sev !== 'imprecisio') ?? []; S.at = ply ?? m[0]?.ply ?? 0; seen = new Set(); S.view = 'partida'; if (location.hash !== '#partida') location.hash = 'partida'; else render(); }
 let seen = new Set<number>();
+/** Com va anar la partida, des del punt de vista de la persona. Tocant-la es va a aquell moment. */
+function graph(win: number[], key: Mistake[], rv: { ply: number }[]) {
+  const n = win.length - 1; if (n < 2) return ''; const x = (i: number) => (i / n) * 100, dot = (p: number, c: string) => `<i class="${c}" style="left:${x(p + 1)}%;top:${100 - win[Math.min(n, p + 1)]}%"></i>`;
+  return `<div id="graf" class="graf" role="img" aria-label="Gràfic de la partida: comences amb un ${Math.round(win[0])} % i acabes amb un ${Math.round(win[n])} %"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100L${win.map((w, i) => `${x(i).toFixed(2)} ${(100 - w).toFixed(1)}`).join('L')}L100 100Z"/><line x1="0" x2="100" y1="50" y2="50"/></svg><u style="left:${x(Math.min(n, S.at))}%"></u>${key.map(m => dot(m.ply, 'k')).join('')}${rv.map(r => dot(r.ply, 'r')).join('')}</div><p class="mut small">${key.length ? ' <span class="bad">●</span> Errors teus &nbsp;' : ''}${rv.length ? ' <span class="good">●</span> Errors del rival' : ''}</p>`;
+}
 function partida() {
   const g = S.games.find(x => x.id === S.gameId); if (!g) return go('partides');
   const c = new Chess(); try { c.loadPgn(g.pgn); } catch { app.innerHTML = '<p class="wrap">No puc llegir aquesta partida.</p>'; return; }
@@ -338,21 +357,24 @@ function partida() {
   const w = a ? a.win[Math.min(S.at, a.win.length - 1)] : 50, me = Math.round(g.color === 'white' ? w : 100 - w), num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`, last = key.length > 0 && m === key.at(-1), nx = key.find(x => x.ply > S.at);
   const rv = a ? rivalErrors(a.win, g.color === 'white') : [], re = rv.find(x => x.ply === S.at), gd = a?.good?.find(x => x.ply === S.at), auto = !m && (re || gd), show = !m && S.at < h.length && (auto || asked === `${g.id}:${S.at}`);
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div><div class="row" style="justify-content:center"><button class="alt" data-s="-1" ${S.at ? '' : 'disabled'} aria-label="Jugada anterior">←</button><span class="num">${S.at < h.length ? `${num(S.at)} ${esc(catalan(h[S.at].san))}` : 'Final'}</span><button class="alt" data-s="1" ${S.at < h.length ? '' : 'disabled'} aria-label="Jugada següent">→</button></div></div>
-  <div class="stackv"><div><h1 style="font-size:calc(32px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(g.opening)} · ${date(g.endTime)}</p></div>
-  ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p><div class="bar"><i style="width:${me}%"></i></div></div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
+  <div class="stackv">
+  ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p>${graph(a.win.map(x => (g.color === 'white' ? x : 100 - x)), key, rv)}</div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
+  ${key.length ? `<div class="moments" role="group" aria-label="Moments clau">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
   ${m ? `<div class="say"><h3 class="${m.sev === 'greu' ? 'bad' : ''}">${{ greu: 'Error greu', error: 'Error', imprecisio: 'Imprecisió' }[m.sev]}: ${num(m.ply)} ${esc(catalan(h[m.ply].san))}</h3>${panel(m, g.id)}<p class="mut small">${m.spent !== undefined ? `Hi vas pensar ${Math.round(m.spent)} s. ` : ''}Fletxa vermella: la teva jugada. Verda: la millor.</p></div>` : S.at >= h.length ? '' : show ? `<div class="say"><h3 class="${gd ? 'good' : ''}">${gd ? 'Jugada bona' : re ? 'Error del rival' : h[S.at].color === (g.color === 'white' ? 'w' : 'b') ? 'La teva jugada' : 'Jugada del rival'}: ${num(S.at)} ${esc(catalan(h[S.at].san))}</h3><div id="com" class="stackv" style="gap:8px" aria-live="polite"></div></div>` : '<div><button class="alt" data-a="explain">Explica aquesta jugada</button></div>'}
-  ${key.length ? `<h3>Moments clau</h3><div class="moments">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
+  <div class="row">${nx && !(S.plan?.review === g.id && S.plan.reviewed) ? `<button data-ply="${nx.ply}">Moment següent</button>` : S.plan?.review === g.id && (last || S.plan.reviewed) ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div>
+  <div><h1 style="font-size:calc(26px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(nom(g.opening))} · ${date(g.endTime)}</p></div>
   ${rv.length ? `<h3>Errors del rival</h3><div class="moments">${rv.map(x => chip(h, x.ply, x.used === null ? '' : x.used ? ' · aprofitat' : ' · escapat')).join('')}</div>` : ''}${a ? '<div id="good" class="stackv"></div>' : ''}
-  <div class="row">${nx && !(S.plan?.review === g.id && S.plan.reviewed) ? `<button data-ply="${nx.ply}">Moment següent</button>` : S.plan?.review === g.id && (last || S.plan.reviewed) ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div></div></div>`;
+  </div></div>`;
   board($('#b'), fen, { side: g.color, last: h[S.at - 1]?.lan, arrows: m ? [[m.played, 'red'], [m.best, 'green']] : show ? [[h[S.at].lan, gd ? 'green' : 'blue']] : [] }); if (m) wire(m, g.color); else if (show) loadComment(g, h, S.at);
+  const gf = document.querySelector<HTMLElement>('#graf'); if (gf) gf.onclick = e => { const r = gf.getBoundingClientRect(), n = a!.win.length - 1; let p = Math.round(((e.clientX - r.left) / r.width) * n); const near = [...key, ...rv].map(z => z.ply).sort((u, v) => Math.abs(u + 1 - p) - Math.abs(v + 1 - p))[0]; if (near !== undefined && (Math.abs(near + 1 - p) / n) * r.width < 14) p = near; S.at = p; render(); };
   if (a) { goodChips(g, h); findGood(g, h); }
 }
 function diagnostic() {
   if (!S.an.size) return empty();
   const top = weak.slice(0, 3), max = top[0]?.cost || 1;
   app.innerHTML = `<div class="wrap stackv"><h1>${top.length ? 'Què et fa perdre més' : 'Encara no hi ha prou dades'}</h1><p class="mut">${top.length ? `Basat en ${S.an.size} partides analitzades. La barra compara el pes estimat de cada punt feble; poden coincidir en els mateixos errors.` : S.an.size < MIN_GAMES ? `Calen almenys ${MIN_GAMES} partides analitzades; en tinc ${S.an.size}.` : `En ${S.an.size} partides no hi ha cap patró prou repetit. És millor no treure’n conclusions.`}</p>
-  <div>${top.map(w => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p>${esc(w.stat)}</p><p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button data-w="${esc(w.id)}">Entrena-ho</button>${w.refs.map(r => `<button class="alt" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `, jugada ${(r.ply >> 1) + 1}` : ''}</button>`).join('')}</div></section>`).join('')}</div>
-  ${reasonsBlock()}<h2>Obertures</h2><p><a href="#formacio">Entén les teves obertures</a> · <a href="#obertures">Practica on et desvies</a></p><div class="scroll"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(o.name)}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
+  <div>${top.map(w => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p>${esc(w.stat)}</p><p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button data-w="${esc(w.id)}">Entrena-ho</button></div><p class="small mut">Exemples de les teves partides:</p><div class="moments">${w.refs.map(r => `<button data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `, jugada ${(r.ply >> 1) + 1}` : ''}</button>`).join('')}</div></section>`).join('')}</div>
+  ${reasonsBlock()}<h2>Obertures</h2><p><a href="#formacio">Entén les teves obertures</a> · <a href="#obertures">Practica on et desvies</a></p><div class="scroll"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(nom(o.name))}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 interface Pt { x: string; y: number }
 function chart(id: string, title: string, pts: Pt[], fmt: (n: number) => string, zero = false) {
@@ -373,7 +395,7 @@ function progres() {
   const t = dayStr(), tries = firstTries(S.attempts), wk = tries.filter(a => a.date > addDays(t, -7)), cl = [...new Set(S.games.filter(g => g.rating).map(g => g.timeClass))], old = [...S.games].reverse();
   if (!cl.includes(S.cls)) S.cls = cl.sort((a, b) => old.filter(g => g.timeClass === b).length - old.filter(g => g.timeClass === a).length)[0] ?? '';
   app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>Progrés</h1><div class="kpis"><div><b class="num">${streak(S.days, t)}</b>${streak(S.days, t) === 1 ? 'dia' : 'dies'} de ratxa</div><div><b class="num">${wk.length ? Math.round((wk.filter(a => a.ok).length / wk.length) * 100) + ' %' : '–'}</b>encert en 7 dies</div><div><b class="num">${[...S.cards.values()].filter(c => c.box >= 3).length}</b>exercicis consolidats</div></div><div class="row"><a class="btn alt" href="#setmana">Resum setmanal</a></div></div></section>
-  <div class="wrap stackv" style="gap:36px"><div class="stackv"><div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div><section id="elo"></section></div><section id="err"></section><section id="acc"></section></div>`;
+  <div class="wrap stackv" style="gap:36px"><div class="stackv"><div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div><section id="elo"></section></div><section id="err"></section><section id="acc"></section><section class="stackv" style="gap:6px"><h2>El teu entrenament</h2><p>Nivell de problemes: <b class="num">${S.level || 'encara no n’has fet cap'}</b></p><p>Finals superats: <b class="num">${Object.keys(S.finals).length} de ${FINALS.length}</b></p><p>Lliçons d’obertures: <b class="num">${Object.keys(S.courses).length} de ${CURSOS.length}</b></p></section></div>`;
   chart('elo', `Elo en ${(CLS[S.cls] ?? '').toLowerCase()}`, old.filter(g => g.timeClass === S.cls && g.rating).map(g => ({ x: date(g.endTime), y: g.rating })), n => String(Math.round(n)));
   const an = old.filter(g => S.an.has(g.id) && g.timeClass === S.cls), gr = an.map(g => S.an.get(g.id)!.mistakes.filter(m => m.sev === 'greu').length);
   chart('err', `Errors greus per partida en ${(CLS[S.cls] ?? '').toLowerCase()}, mitjana de 5`, an.slice(4).map((g, i) => ({ x: date(g.endTime), y: gr.slice(i, i + 5).reduce((s, x) => s + x, 0) / 5 })), n => dec(n), true);
@@ -417,6 +439,7 @@ export const ACT: Record<string, () => void> = {
   next: () => { const s = S.sess!; Object.assign(s, { i: s.i + 1, failed: false, solved: false, note: '', hint: 0, showed: false, step: 0, alt: undefined, wait: false }); render(); scrollTo(0, 0); },
   hint: () => { const s = S.sess!, c = s.list[s.i]; if (s.hint) { s.hint = 2; s.note = 'Mira la peça marcada.'; } else { s.hint = 1; s.note = clue(positionAt(c, s.step).chess.fen(), solutionsAt(c, s.step)[0]); } render(); },
   show: () => { const s = S.sess!; s.showed = true; if (!s.failed) grade(s.list[s.i], false); render(); },
+  back: goBack, reload: () => location.reload(),
   explain: () => { asked = `${S.gameId}:${S.at}`; render(); },
   review: () => S.plan?.review && openGame(S.plan.review), habit: () => { S.plan!.habitDone = !S.plan!.habitDone; planCheck(); render(); },
   showmore: () => { S.shown += 40; render(); }, analysemore: () => { const w = S.games.filter(g => S.an.has(g.id)).length; S.limit = Math.max(S.limit, w) + BATCH; kv('limit', S.limit); runAnalysis(); render(); },
@@ -441,5 +464,5 @@ document.addEventListener('keydown', e => { if (S.view === 'partida' && S.user &
 const route = () => { const h = location.hash.slice(1); S.view = [...NAV.map(x => x[0]), 'configuracio', 'partida', ...Object.keys(pantalles)].includes(h) ? h : 'avui'; if (!['entrena', 'joc'].includes(S.view)) { S.sess = null; S.focus = ''; } if (S.user) { ensurePlan(); render(); scrollTo(0, 0); } else render(); };
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.user && S.plan?.date !== dayStr()) { ensurePlan(); render(true); } });
-offline();
+offline(); watchVersion(() => { S.update = true; status(); });
 (async () => { const u = store.get('entrenadora-usuari'); if (u) { const v = location.hash.slice(1); await open(u); if (v && !['partida', 'avui', 'joc'].includes(v)) go(v); } else route(); })();

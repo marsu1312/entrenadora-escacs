@@ -7,6 +7,7 @@ import { devs, lessonDone, pantalles, startGame } from './pantalles.ts';
 const PARTS = ['Idea', 'Jugades', 'Pla', 'Alerta', 'Repte'];
 interface Lesson { c: Curs; part: number; i: number; note: string; show: boolean; tried: number[]; solved: string; ok: number; missed: boolean; t: number; counted?: boolean }
 let C: Lesson | null = null, tick = 0;
+export const inLesson = () => !!C;
 const cat = (s: string) => esc(catalan(s)), own = (c: Curs, i: number) => i % 2 === (c.side === 'white' ? 0 : 1);
 const at = (sans: string[]) => { const c = new Chess(); for (const s of sans) c.move(s); return c; };
 const upTo = (c: Curs, n: number) => at(c.steps.slice(0, n).map(s => s[0]));

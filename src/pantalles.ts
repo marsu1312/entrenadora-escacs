@@ -4,6 +4,7 @@ import { deviations, extraType, type Deviation, type Drill } from './obertures.t
 import { choose, FOCUS, startLevel, toCard, type Base } from './problemes.ts';
 import { GOAL, goalFor, LEVELS, pick, strength, verdict, type Goal, type Level } from './rival.ts';
 import { FINALS } from './finals.ts';
+import { nom } from './noms.ts';
 import { courseOf, CURSOS, nextCourse } from './cursos.ts';
 import { CLASS, compare, mainReason, monday, REASON, week, type Reason } from './setmana.ts';
 import { $, app, board, elo, esc, getEngine, go, kv, panel, planCheck, render, S, sanOf, weak, wire, X } from './main.ts';
@@ -33,7 +34,7 @@ export function hub() {
 /* ---------- Jugar contra el motor ---------- */
 interface Log { no: string; san: string; best: string; drop: number }
 interface Play { id: number; fen: string; side: Game['color']; level: Level; goal: Goal | null; title: string; tip: string; final?: string; back: string; chess: Chess; log: Log[]; start: number; now: number; busy: boolean; over: boolean; result: 'win' | 'loss' | 'draw' | null; pre?: Promise<Line>; hint?: string; error?: string }
-let P: Play | null = null, uid = 0;
+let P: Play | null = null, uid = 0; const START = new Chess().fen();
 export function startGame(o: { fen: string; side: Game['color']; back: string; goal?: Goal; title?: string; tip?: string; final?: string; level?: Level }) {
   const saved = (() => { try { return localStorage.getItem('entrenadora-rival') as Level | null; } catch { return null; } })();
   P = { id: ++uid, level: o.level ?? (saved && LEVELS[saved] ? saved : 'tu'), goal: o.goal ?? null, title: o.title ?? 'Contra el motor', tip: o.tip ?? '', final: o.final, back: o.back, fen: o.fen, side: o.side, chess: new Chess(o.fen), log: [], start: 50, now: 50, busy: true, over: false, result: null };
@@ -79,6 +80,7 @@ function joc() {
   app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div>${h.length ? `<p class="small mut" style="text-align:center">${esc(h.slice(-6).map(x => catalan(x.san)).join(' '))}</p>` : ''}</div><div class="stackv"><h1 style="font-size:calc(30px*var(--k))">${esc(p.title)}</h1>
   <div class="say" aria-live="polite">${p.error ? `<p>${p.error}</p>` : v ? `<h3 class="${v.ok ? 'good' : 'bad'}">${v.title}</h3><p>Has començat amb un ${Math.round(p.start)} % de probabilitat de guanyar i acabes amb un ${Math.round(p.now)} %.</p>${bad.length ? `<p>${bad.length === 1 ? 'La jugada que t’ha costat més:' : 'Les jugades que t’han costat més:'}</p><ul class="why">${bad.map(x => `<li>${x.no} ${esc(catalan(x.san))}: era millor ${esc(catalan(x.best))}.</li>`).join('')}</ul>` : p.log.length ? '<p>No has fet cap error important.</p>' : ''}` : `<p>${p.goal ? GOAL[p.goal] : 'Preparo la posició…'}</p>${p.tip ? `<p>${esc(p.tip)}</p>` : ''}<p><b>${p.busy ? 'El motor pensa…' : `Et toca. Portes ${p.side === 'white' ? 'blanques' : 'negres'}.`}</b></p>`}</div>
   ${p.over || p.error ? `<div class="row"><button data-x="repeteix">Torna-ho a provar</button><button class="alt" data-x="surt">${p.back === 'entrena' && S.sess ? 'Torna a l’exercici' : p.back === 'partida' ? 'Torna a la partida' : p.back === 'avui' ? 'Continua el pla' : 'Surt'}</button></div>` : `<div class="row"><button class="alt" data-x="desfes" ${p.busy || !p.log.length ? 'disabled' : ''}>Desfés</button><button class="alt" data-x="pista" ${p.busy || p.hint ? 'disabled' : ''}>Pista</button><button class="alt" data-x="acaba" ${p.busy || !p.log.length ? 'disabled' : ''}>Acaba i valora</button><button class="alt" data-x="surt">Surt</button></div>`}
+  ${p.fen === START && !p.log.length && !p.error ? `<div class="stackv" style="gap:6px"><b>El teu color</b><div class="row tabs"><button data-x="color:white" aria-pressed="${p.side === 'white'}">Blanques</button><button data-x="color:black" aria-pressed="${p.side === 'black'}">Negres</button></div></div>` : ''}
   ${p.final ? '<p class="mut small">Als finals, el motor juga sempre al màxim.</p>' : `<div class="stackv" style="gap:6px"><b>Nivell del rival</b><div class="row tabs">${(Object.keys(LEVELS) as Level[]).map(k => `<button data-x="nivell:${k}" aria-pressed="${k === p.level}">${LEVELS[k]}</button>`).join('')}</div><p class="mut small">Els nivells són aproximats.</p></div>`}</div></div>`;
   const b = board($('#b'), p.chess.fen(), { side: p.side, last: last?.lan, play: p.busy || p.over || p.error ? undefined : u => { move(p, u); } });
   if (p.hint) b.setAutoShapes([{ orig: p.hint.slice(0, 2) as any, dest: p.hint.slice(2, 4) as any, brush: 'green' }]);
@@ -91,11 +93,12 @@ function finals() {
 
 /* ---------- Obertures ---------- */
 let D: { d: Deviation; i: number; chess: Chess; note: string; failed: boolean; done: boolean; busy: boolean; plan: boolean } | null = null;
+export const inDrill = () => !!D;
 export const devs = () => deviations(S.games, S.an).filter(d => !S.drills[d.id]?.skip);
 const saveDrill = (id: string, x: Drill) => { S.drills[id] = x; kv('obertures', S.drills); };
 const lessonLink = (d: Deviation) => { const g = S.games.find(x => x.id === d.game), c = g && courseOf(g); return c ? `<div><button class="link" data-x="curs:${c.id}">Entén la idea de l’obertura</button></div>` : ''; };
 function obertures() {
-  if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${d.opening} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
+  if (D) return drill(); const t = dayStr(), l = devs(), by = new Map<string, Deviation[]>(); l.forEach(d => { const k = `${nom(d.opening)} amb ${d.color === 'white' ? 'blanques' : 'negres'}`; by.set(k, [...(by.get(k) ?? []), d]); });
   const count = (k: Deviation[]) => S.games.filter(g => g.opening === k[0].opening && g.color === k[0].color).length;
   app.innerHTML = `<div class="wrap stackv"><h1>Practica les obertures</h1><p class="mut">${l.length ? 'La primera jugada de cada partida on perds terreny. Practica-la des del començament fins que et surti sola.' : S.an.size ? 'No he trobat cap desviació important a les teves obertures.' : 'Encara no hi ha partides analitzades.'}</p>
   ${[...by].sort((a, b) => count(b[1]) - count(a[1])).map(([k, v]) => `<section class="stackv" style="gap:2px"><h2>${esc(k)}</h2><p class="mut small">${count(v)} ${count(v) === 1 ? 'partida' : 'partides'}</p>${lessonLink(v[0])}<ul class="list">${v.slice(0, 5).map(d => { const s = S.drills[d.id]; return `<li><button class="item" data-x="obertura:${esc(d.id)}"><span class="tick ${s && s.due > t ? 'on' : ''}">${s && s.due > t ? '✓' : ''}</span><span><b>Jugada ${(d.ply >> 1) + 1}: ${esc(catalan(sanOf(d.fen, d.mistake.played)))}</b><span class="mut">${d.games.length > 1 ? `T’ha passat en ${d.games.length} partides. ` : ''}Hi perds uns ${Math.round(d.loss / d.games.length)} punts de probabilitat.</span></span><span class="small">${s ? (s.due > t ? 'Apresa' : 'Repassa-la') : 'Nova'}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
@@ -112,7 +115,7 @@ async function key(x: NonNullable<typeof D>) {
 function drill() {
   if (D!.done || S.drills[D!.d.id]?.skip) extraDone('obertura', D!.d.id);
   const x = D!, at = x.i >= x.d.line.length, dr = S.drills[x.d.id], n = (x.i >> 1) + 1;
-  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><h1 style="font-size:calc(30px*var(--k))">${esc(x.d.opening)}</h1><p class="mut">Jugada ${n}${at ? '' : ` de ${(x.d.ply >> 1) + 1}`}</p>
+  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><h1 style="font-size:calc(30px*var(--k))">${esc(nom(x.d.opening))}</h1><p class="mut">Jugada ${n}${at ? '' : ` de ${(x.d.ply >> 1) + 1}`}</p>
   <div class="say" aria-live="polite">${dr?.skip ? '<h3>Aquesta jugada també era bona</h3><p>L’he mirat més a fons i la diferència és molt petita. La trec de la llista.</p>' : x.done ? `<h3 class="${x.failed ? '' : 'good'}">${x.failed ? 'Ara sí' : 'Correcte'}</h3>${panel(x.d.mistake, x.d.game)}` : x.busy ? '<p>Comprovo la jugada…</p>' : x.note ? `<p>${x.note}</p>` : at ? '<p><b>Aquí és on et desvies.</b> Quina és la bona?</p>' : '<p>Juga les teves jugades de sempre fins a la posició clau. El rival respon sol.</p>'}</div>
   <div class="row">${dr?.skip ? `<button data-x="llista">${x.plan ? 'Continua el pla' : 'Torna a la llista'}</button>` : x.done ? `<button data-x="llista">${x.plan ? 'Continua el pla' : 'Una altra'}</button><button class="alt" data-x="seguir">Continua contra el motor</button>` : `${at ? '<button class="alt" data-x="solucio">Mostra la solució</button>' : '<button class="alt" data-x="salta">Vés a la posició clau</button>'}<button class="alt" data-x="llista">Surt</button>`}</div></div></div>`;
   const b = board($('#b'), x.chess.fen(), { side: x.d.color, last: x.chess.history({ verbose: true }).at(-1)?.lan, play: x.done || x.busy || dr?.skip ? undefined : u => { drillMove(u); } });
@@ -136,7 +139,7 @@ function drillEnd(x: NonNullable<typeof D>, u: string, ok: boolean) { playUci(x.
 export function dailyExtra(): Extra | undefined {
   const t = dayStr(), d = devs().find(x => (S.drills[x.id]?.due ?? t) <= t), f = [...FINALS].sort((a, b) => (S.finals[a.id] ?? 0) - (S.finals[b.id] ?? 0))[0], l = nextCourse(S.games, S.courses), k = extraType(weak[0]?.id, t, !!(d || l), true);
   if (k === 'obertura' && l) return { type: 'llico', id: l.id, name: l.name, done: false }; // primer entendre-la, després practicar-la
-  return k === 'obertura' ? { type: k, id: d!.id, name: `${d!.opening}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
+  return k === 'obertura' ? { type: k, id: d!.id, name: `${nom(d!.opening)}, jugada ${(d!.ply >> 1) + 1}`, done: false } : { type: 'final', id: f.id, name: f.name, done: false };
 }
 /** Compta haver-la acabat, encara que no surti bé. */
 function extraDone(type: Extra['type'], id: string) { const x = S.plan?.extra; if (x && !x.done && x.type === type && x.id === id && S.plan!.date === dayStr()) { x.done = true; planCheck(); } }
@@ -176,6 +179,7 @@ export const pantalles: Record<string, () => void> = { joc, finals, obertures, s
 queueMicrotask(() => Object.assign(X, {
   vista: (v: string) => { D = null; go(v); }, partida: () => startGame({ fen: new Chess().fen(), side: Math.random() < 0.5 ? 'white' : 'black', back: 'entrena', goal: 'igualtat', title: 'Partida contra el motor' }),
   final: (id: string) => { const f = FINALS.find(x => x.id === id)!; startGame({ fen: f.fen, side: f.side, back: 'finals', goal: f.goal, title: f.name, tip: f.tip, final: f.id, level: 'maxim' }); },
+  color: (k: string) => { if (P!.side !== k) startGame({ ...P!, goal: P!.goal ?? undefined, side: k as Game['color'] }); },
   repeteix: () => { const p = P!; startGame({ ...p, goal: p.goal ?? undefined }); render(); }, surt: () => { const b = P?.back ?? 'entrena'; P = null; go(b); },
   desfes: () => { const p = P!; p.chess.undo(); p.chess.undo(); p.log.pop(); myTurn(p); }, acaba: () => finish(P!, null),
   pista: () => { const p = P!; p.pre!.then(l => { if (alive(p) && !p.busy) { p.hint = l.pv[0]; joc(); } }).catch(() => {}); },

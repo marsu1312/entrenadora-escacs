@@ -37,3 +37,9 @@ h4{margin:6px 0 -2px;font-size:calc(17px*var(--k))}.why{margin:0;padding-left:20
 .item.plain{grid-template-columns:minmax(0,1fr) auto}button.item.say{padding:14px 16px;border-radius:10px}.item span.mut{display:block}
 :root[data-big] #nav a{font-size:clamp(13px,4vw,20px);padding-inline:0}:root[data-big] #top>div{flex-wrap:wrap}
 .parts{gap:6px}.parts button{flex:1 0 auto;padding:6px 8px}
+#top .back{background:none;color:#fff;padding:0 12px 0 0;gap:8px;font-size:calc(18px*var(--k))}
+@media(max-width:679px){.home .board{display:none}}
+.res{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:var(--soft)}.res.win{background:var(--act);color:var(--onact)}.res.loss{background:var(--bad);color:var(--bg)}
+.compact{gap:8px}.compact button{font-size:calc(15px*var(--k));padding:6px 11px}
+.graf{position:relative;height:84px;margin:8px 0 6px;background:var(--soft);cursor:pointer;touch-action:manipulation}.graf svg{position:absolute;inset:0;width:100%;height:100%}.graf path{fill:var(--act);opacity:.45}.graf line{stroke:var(--mut);stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.graf u{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}.graf i{position:absolute;width:9px;height:9px;margin:-4.5px;border-radius:50%;box-shadow:0 0 0 1.5px var(--bg)}.graf .k{background:var(--bad)}.graf .r{background:var(--act)}
