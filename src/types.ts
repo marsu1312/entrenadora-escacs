@@ -23,6 +23,11 @@ export interface Analysis {
 export interface Card {
   id: string; gameId: string; ply: number; fen: string; prev?: string; color: Color; kind: Kind; phase: Phase;
   played: string; solutions: string[]; line: string[]; text: string; box: number; due: string; seen: number;
+  /** Continuació: resposta del rival i jugades acceptades. Sense definir: encara no s'ha calculat. */
+  steps?: Step[];
+  /** Només als problemes públics: dificultat a Lichess. */
+  rate?: number;
 }
+export interface Step { reply: string; solutions: string[] }
 export interface Attempt { date: string; card: string; ok: boolean }
 export interface DayPlan { date: string; target: number; done: number; review?: string; reviewed: boolean; habit: string; habitDone: boolean; complete: boolean }
