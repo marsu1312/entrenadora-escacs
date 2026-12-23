@@ -222,7 +222,7 @@ export function status() {
 /** A les pantalles interiors, el títol deixa lloc al botó de tornar: a la pantalla d'inici del mòbil no n'hi ha cap altre. */
 function header() {
   const back = ['joc', 'obertures', 'finals', 'formacio', 'partida', 'setmana', 'configuracio'].includes(S.view) || (S.view === 'entrena' && S.sess);
-  $('#top').innerHTML = S.user ? `<div>${back ? '<button class="back" data-a="back"><span aria-hidden="true">←</span> Torna</button>' : '<b>Entrenadora d’escacs</b>'}${S.view === 'configuracio' ? '' : `<a href="#configuracio">${S.demo ? 'Exemple' : esc(S.user)} · Configuració</a>`}</div>` : '';
+  $('#top').innerHTML = S.user ? `<div>${back ? '<button class="back" data-a="back"><span aria-hidden="true">←</span> Torna</button>' : '<b>Entrenadora d’escacs</b>'}${S.view === 'configuracio' ? '' : '<a href="#configuracio">Configuració</a>'}</div>` : '';
 }
 let from = 'partides';
 function goBack() {

@@ -10,6 +10,9 @@ document.addEventListener('visibilitychange', ask);
 /** Demana al navegador que no esborri les dades quan li falti espai. */
 export function keepData() { navigator.storage?.persist?.().catch(() => {}); }
 
+/* App a la pantalla d'inici d'un iPhone o iPad: reserva lloc per a la línia de baix encara que el sistema no en digui la mida. */
+if ((navigator as any).standalone === true && Math.max(screen.width, screen.height) >= 812) document.documentElement.toggleAttribute('data-line', true);
+
 /* Avís de versió nova: a la pantalla d'inici del mòbil l'app pot quedar oberta dies sense recarregar-se. */
 declare const __VERSIO__: string;
 export function watchVersion(found: () => void) {
