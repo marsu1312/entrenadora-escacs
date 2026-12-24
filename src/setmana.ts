@@ -26,8 +26,8 @@ const n1 = (n: number) => n.toFixed(1).replace('.', ',');
 /** Només compara si hi ha prou dades a les dues setmanes. */
 export function compare(now: Week, was: Week): { better: string[]; worse: string[] } {
   const better: string[] = [], worse: string[] = [];
-  // Per ritmes: jugar més bullet una setmana no ha de semblar un empitjorament.
-  for (const [k, a] of Object.entries(now.pace)) { const b = was.pace[k]; if (!b || a.n < 3 || b.n < 3) continue; const d = a.blunders - b.blunders; if (Math.abs(d) >= 0.3) (d < 0 ? better : worse).push(`Errors greus per partida en ${CLASS[k] ?? k}: de ${n1(b.blunders)} a ${n1(a.blunders)}.`); }
+  // Només si la diferència difícilment és sort. Per ritmes: jugar més bullet una setmana no ha de semblar un empitjorament.
+  for (const [k, a] of Object.entries(now.pace)) { const b = was.pace[k]; if (!b || a.n < 3 || b.n < 3) continue; const d = a.blunders - b.blunders; if (Math.abs(d) >= Math.max(0.3, 2 * Math.sqrt(1.5 * ((a.blunders * a.n + b.blunders * b.n) / (a.n + b.n)) * (1 / a.n + 1 / b.n)))) (d < 0 ? better : worse).push(`Errors greus per partida en ${CLASS[k] ?? k}: de ${n1(b.blunders)} a ${n1(a.blunders)}.`); }
   if (now.attempts >= 10 && was.attempts >= 10) { const d = now.hit! - was.hit!; if (Math.abs(d) >= 5) (d > 0 ? better : worse).push(`Encert als exercicis: del ${Math.round(was.hit!)} % al ${Math.round(now.hit!)} %.`); }
   if (now.days !== was.days && (now.days || was.days)) (now.days > was.days ? better : worse).push(`Dies amb el pla complet: de ${was.days} a ${now.days}.`);
   return { better, worse };

@@ -101,3 +101,8 @@ body{height:auto;min-height:100%}#top>div{min-height:54px}.two.top>.fix{position
 .barra>button.alt{width:46px}.barra #ara{flex-basis:58px;font-size:min(calc(16px*var(--k)),18px)}.barra #ara span{font-size:min(calc(14px*var(--k)),16px)}.barra>button:not(.alt),.barra>.btn{padding-inline:11px;font-size:min(calc(16px*var(--k)),17px)}
 @media(max-width:679px){body:has(.fix) #nav{display:none}main:has(.fix){padding-bottom:calc(20px + var(--low))}.fix+.stackv .say{padding:12px 14px}}
 .entre{justify-content:space-between}.fix .board,.fix .board *{touch-action:pan-y}
+/* Diagnòstic i millora */
+.segur{display:inline-block;padding:2px 10px;border-radius:20px;font-size:calc(14px*var(--k));font-weight:600;background:var(--soft);color:var(--mut)}.segur.si{background:color-mix(in srgb,var(--act) 16%,transparent);color:var(--ink)}
+.evo{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between;padding-block:14px}.evo b{line-height:1.25;max-width:100%}.estat{font-size:calc(14px*var(--k));font-weight:600;color:var(--mut)}.millor .estat{color:var(--act)}.pitjor .estat{color:var(--bad)}
+.evo-f{flex:0 0 100%;display:grid;grid-template-columns:calc(52px*var(--k)) minmax(0,1fr) calc(30px*var(--k));gap:10px;align-items:center;font-size:calc(14px*var(--k));color:var(--mut)}.evo-f .num{text-align:end;color:var(--ink)}.evo-f:nth-child(3) .bar i{background:var(--mut)}
+.res.win{color:light-dark(#065c57,var(--act))}.res.loss{color:light-dark(#96201a,var(--bad))}

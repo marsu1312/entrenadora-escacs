@@ -213,28 +213,50 @@ export const THEMES: Record<string, { name: string; title: string; what: string;
   canvi: { name: 'canvis de peces que no et convenien', title: 'Fas canvis que no et convenen', what: 'vegades has canviat peces i la posició ha empitjorat', advice: 'Abans de canviar, compara la peça que dones amb la que et treus de sobre, i mira com queda la posició després.', habit: 'Juga una partida i, abans de cada canvi, digues-te què hi guanyes.' },
   final: { name: 'jugades imprecises als finals', title: 'Als finals perds avantatge a poc a poc', what: 'vegades has empitjorat un final sense perdre material de seguida', advice: 'Als finals, activa el rei, posa les torres darrere dels peons passats i compta abans d’avançar.', habit: 'Juga una partida i, si arribes al final, activa el rei de seguida.' },
 };
-export interface Weakness { id: string; title: string; stat: string; advice: string; habit: string; cost: number; refs: { game: string; ply?: number }[]; match: (c: Card) => boolean }
+export interface Weakness { id: string; title: string; stat: string; advice: string; habit: string; cost: number; refs: { game: string; ply?: number }[]; match: (c: Card) => boolean; /** Prou repetit per no ser casualitat. */ clar: boolean }
 const KINDS: { kinds: Kind[]; id: string; title: string; what: string; advice: string; habit: string }[] = [
   { id: 'penjades', kinds: ['penjada'], title: 'Deixes peces mal defensades', what: 'vegades has perdut material perquè una peça quedava mal defensada', advice: 'Abans de moure, repassa què ataca el rival i què deixa de protegir la peça que mous.', habit: 'Juga una partida i, abans de cada jugada, mira totes les captures que té el rival.' },
   { id: 'tactica-permesa', kinds: ['tactica-permesa'], title: 'Permets combinacions del rival', what: 'vegades has permès una seqüència que et costava material', advice: 'Quan tinguis una jugada triada, busca la resposta més molesta: escacs, captures i amenaces.', habit: 'Juga una partida i, abans de cada jugada, busca els escacs i les amenaces del rival.' },
   { id: 'tactica-no-vista', kinds: ['tactica-no-vista'], title: 'Se t’escapa material que podies guanyar', what: 'vegades podies guanyar material i no ho vas veure', advice: 'Després de cada jugada rival, pregunta’t què ha deixat sense defensa.', habit: 'Juga una partida i, a cada torn, mira primer els teus escacs i captures.' },
   { id: 'mats', kinds: ['mat-permes', 'mat-no-vist'], title: 'Els mats decideixen massa partides', what: 'vegades has permès un mat forçat o has deixat escapar el teu', advice: 'Amb els reis exposats, calcula sempre tots els escacs, els teus i els del rival.', habit: 'Juga una partida i vigila a cada torn quines caselles d’escapada té el teu rei.' },
 ];
-export const MIN_GAMES = 5;
+export const MIN_GAMES = 5, FINESTRA = 20;
+const RITME: Record<string, string> = { bullet: 'bullet', blitz: 'blitz', rapid: 'ràpides', daily: 'diàries' };
+/** Les partides que compten ara: les 20 últimes analitzades del ritme que més es juga. Si d'aquell ritme n'hi ha poques, de tots. */
+export function mostra(games: Game[], an: Map<string, Analysis>, max = FINESTRA): { games: Game[]; ritme: string } {
+  const l = games.filter(g => an.has(g.id)).sort((a, b) => b.endTime - a.endTime), k = new Map<string, number>(); for (const g of l.slice(0, 30)) k.set(g.timeClass, (k.get(g.timeClass) ?? 0) + 1);
+  const [c, n] = [...k].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]; if (k.size > 1 && n < 10) return { games: l.slice(0, max), ritme: '' };
+  return { games: l.filter(g => g.timeClass === c).slice(0, max), ritme: RITME[c] ?? '' };
+}
+/** Jugades pròpies amb el temps que s'hi va dedicar, sense les deu primeres ni les recaptures, que tothom fa de pressa. */
+const ritmes = new WeakMap<Game, { ply: number; spent: number; clock: number }[]>();
+export function temps(g: Game) {
+  const ja = ritmes.get(g); if (ja) return ja; const out: { ply: number; spent: number; clock: number }[] = []; ritmes.set(g, out);
+  const clk = clocks(g.pgn), tc = control(g.timeControl); if (!tc) return out;
+  const san = g.pgn.replace(/^\[.*\]\s*$/gm, '').replace(/\{[^}]*\}/g, ' ').replace(/\d+\.+/g, ' ').split(/\s+/).filter(x => /^(O-O|[KQRBNa-h])/.test(x)); if (san.length !== clk.length) return out;
+  const on = (x: string) => (x.includes('x') ? x.match(/[a-h][1-8](?=(=|\+|#|$|[!?]))/)?.[0] : undefined);
+  for (let i = g.color === 'white' ? 0 : 1; i < san.length; i += 2) if (i >= 16 && !(on(san[i]) && on(san[i]) === on(san[i - 1]))) out.push({ ply: i, spent: Math.max(0, clk[i - 2] - clk[i] + tc.inc), clock: clk[i] });
+  return out;
+}
+/** Quantes desviacions típiques separen dues proporcions. */
+export function separa(e1: number, n1: number, e2: number, n2: number) { if (!n1 || !n2) return 0; const p = (e1 + e2) / (n1 + n2), d = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2)); return d ? (e1 / n1 - e2 / n2) / d : 0; }
+const cada = (e: number, n: number) => (e ? `1 de cada ${Math.max(1, Math.round(n / e))}` : 'cap');
 export function diagnose(games: Game[], an: Map<string, Analysis>, theme: (m: Mistake) => string | null = () => null): Weakness[] {
-  const done = games.filter(g => an.has(g.id)), n = done.length, out: Weakness[] = [];
+  const { games: done, ritme } = mostra(games, an), n = done.length, out: Weakness[] = [], en = `en les últimes ${n} partides${ritme && ritme !== 'bullet' && ritme !== 'blitz' ? ` ${ritme}` : ritme ? ` de ${ritme}` : ''}`;
   if (n < MIN_GAMES) return [];
   const all = done.flatMap(g => an.get(g.id)!.mistakes.filter(m => m.sev !== 'imprecisio').map(m => ({ g, m })));
   type E = (typeof all)[number];
   const sum = (x: E[]) => x.reduce((s, e) => s + e.m.loss, 0) / n;
+  // Un error que surt a moltes partides pesa més que el mateix nombre d'errors en una de sola.
+  const llocs = (x: E[]) => new Set(x.map(e => e.g.id)).size, pes = (x: E[]) => (sum(x) * llocs(x)) / (llocs(x) + 2), basta = (x: E[]) => x.length >= 3 && llocs(x) >= 3, clar = (x: E[]) => x.length >= 6 && llocs(x) >= Math.max(5, n * 0.25);
   const refs = (x: E[]) => [...x].sort((a, b) => b.m.loss - a.m.loss).slice(0, 3).map(e => ({ game: e.g.id, ply: e.m.ply }));
   for (const k of KINDS) {
     const x = all.filter(e => k.kinds.includes(e.m.kind));
-    if (x.length >= 3) out.push({ id: k.id, title: k.title, stat: `${x.length} ${k.what}, en ${n} partides analitzades.`, advice: k.advice, habit: k.habit, cost: sum(x), refs: refs(x), match: c => k.kinds.includes(c.kind) });
+    if (basta(x)) out.push({ id: k.id, title: k.title, stat: `${x.length} ${k.what} ${en}.`, advice: k.advice, habit: k.habit, cost: pes(x), clar: clar(x), refs: refs(x), match: c => k.kinds.includes(c.kind) });
   }
   for (const [k, t] of Object.entries(THEMES)) {
     const x = all.filter(e => e.m.kind === 'posicio' && theme(e.m) === k), ids = new Set(x.map(e => `${e.g.id}:${e.m.ply}`));
-    if (x.length >= 3) out.push({ id: `posicio-${k}`, title: t.title, stat: `${x.length} ${t.what}, en ${n} partides analitzades.`, advice: t.advice, habit: t.habit, cost: sum(x), refs: refs(x), match: c => ids.has(c.id) });
+    if (basta(x)) out.push({ id: `posicio-${k}`, title: t.title, stat: `${x.length} ${t.what} ${en}.`, advice: t.advice, habit: t.habit, cost: pes(x), clar: clar(x), refs: refs(x), match: c => ids.has(c.id) });
   }
   const tot = { m: 0, l: 0 }, ph: Record<string, { m: number; l: number }> = {};
   for (const g of done) for (const p of ['obertura', 'mig joc', 'final'] as Phase[]) {
@@ -247,19 +269,19 @@ export function diagnose(games: Game[], an: Map<string, Analysis>, theme: (m: Mi
   };
   for (const p of Object.keys(PH) as Phase[]) {
     const r = ph[p].l / (ph[p].m || 1), avg = tot.l / (tot.m || 1), x = all.filter(e => e.m.phase === p);
-    if (ph[p].m >= 40 && x.length >= 3 && r > avg * 1.25) out.push({ id: `fase-${p}`, title: PH[p][0], stat: `Hi perds ${r.toFixed(1).replace('.', ',')} punts de probabilitat de victòria per jugada; la teva mitjana és ${avg.toFixed(1).replace('.', ',')}.`, advice: PH[p][1], habit: PH[p][2], cost: ((r - avg) * ph[p].m) / n, refs: refs(x), match: c => c.phase === p });
+    if (ph[p].m >= 40 && x.length >= 3 && r > avg * 1.25) out.push({ id: `fase-${p}`, title: PH[p][0], stat: `Hi perds ${r.toFixed(1).replace('.', ',')} punts de probabilitat de victòria per jugada; la teva mitjana és ${avg.toFixed(1).replace('.', ',')}.`, advice: PH[p][1], habit: PH[p][2], cost: ((r - avg) * ph[p].m) / n, clar: ph[p].m >= 100 && llocs(x) >= 5, refs: refs(x), match: c => c.phase === p });
   }
-  const timed = all.filter(e => e.m.clock !== undefined);
-  const low = timed.filter(e => e.m.clock! < control(e.g.timeControl)!.base * 0.1);
-  const late = done.filter(g => g.result === 'loss' && g.reason === 'timeout');
-  if (low.length >= 3 || late.length >= 3) out.push({ id: 'rellotge', title: 'El rellotge et juga en contra', stat: `${low.length} de ${timed.length} errors amb menys del 10 % del temps, i ${late.length} ${late.length === 1 ? 'derrota' : 'derrotes'} per temps en ${n} partides.`, advice: 'Reserva el temps per a les posicions amb captures o amenaces, i juga de pressa les recaptures òbvies.', habit: 'Juga una partida amb increment i intenta arribar a la jugada 20 amb la meitat del temps.', cost: sum(low), refs: low.length ? refs(low) : late.slice(0, 3).map(g => ({ game: g.id })), match: c => low.some(e => c.id === `${e.g.id}:${e.m.ply}`) });
-  const fast = timed.filter(e => !low.includes(e) && e.m.ply >= 16 && e.m.spent !== undefined && e.m.spent <= Math.max(2, control(e.g.timeControl)!.base * 0.01));
-  if (fast.length >= 3) out.push({ id: 'impuls', title: 'Jugues massa de pressa moments clau', stat: `${fast.length} de ${timed.length} errors en pocs segons, quan encara et quedava temps.`, advice: 'Si hi ha captures o escacs possibles, atura’t i compara com a mínim dues jugades.', habit: 'Juga una partida i compara dues jugades candidates abans de cada decisió important.', cost: sum(fast), refs: refs(fast), match: c => fast.some(e => c.id === `${e.g.id}:${e.m.ply}`) });
+  // Temps: comptar errors ràpids no diu res si gairebé tot es juga ràpid. Es compara cada quantes jugades es falla de cada manera.
+  const per = new Map(all.map(e => [`${e.g.id}:${e.m.ply}`, e])), tot2 = done.flatMap(g => temps(g).map(t => ({ g, t, e: per.get(`${g.id}:${t.ply}`), tc: control(g.timeControl)!.base }))), just = tot2.filter(x => x.t.clock < x.tc * 0.1), folgat = tot2.filter(x => x.t.clock >= x.tc * 0.1), rapid = folgat.filter(x => x.t.spent <= Math.max(2, x.tc * 0.01)), pensat = folgat.filter(x => x.t.spent > Math.max(2, x.tc * 0.01));
+  const compara = (a: typeof tot2, b: typeof tot2) => { const x = a.flatMap(z => z.e ?? []), y = b.filter(z => z.e).length, z = separa(x.length, a.length, y, b.length), extra = Math.max(0, x.length - (a.length * y) / (b.length || 1)); return { x, z, hi: x.length >= 4 && b.length >= 20 && z >= 1, cost: x.length ? (sum(x) * extra) / x.length : 0, a: cada(x.length, a.length), b: cada(y, b.length) }; };
+  const late = done.filter(g => g.result === 'loss' && g.reason === 'timeout'), low = compara(just, folgat), fast = compara(rapid, pensat);
+  if (low.hi || late.length >= 3) out.push({ id: 'rellotge', title: 'El rellotge et juga en contra', stat: [low.hi && `Amb menys del 10 % del temps falles ${low.a} jugades; amb temps, ${low.b}.`, late.length > 0 && `Has perdut ${late.length} ${late.length === 1 ? 'partida' : 'partides'} per temps ${en}.`].filter(Boolean).join(' '), advice: 'Reserva el temps per a les posicions amb captures o amenaces, i juga de pressa les recaptures òbvies.', habit: 'Juga una partida amb increment i intenta arribar a la jugada 20 amb la meitat del temps.', cost: (low.hi ? low.cost : 0) + late.reduce((s, g) => { const w = an.get(g.id)!.win.at(-1) ?? 50; return s + (g.color === 'white' ? w : 100 - w); }, 0) / n, clar: low.z >= 2 || late.length >= 4, refs: low.hi ? refs(low.x) : late.slice(0, 3).map(g => ({ game: g.id })), match: c => low.x.some(e => c.id === `${e.g.id}:${e.m.ply}`) });
+  if (fast.hi) out.push({ id: 'impuls', title: 'Jugues massa de pressa moments clau', stat: `Quan jugues en pocs segons falles ${fast.a} jugades; quan t’hi pares, ${fast.b}. No hi compto les recaptures.`, advice: 'Si hi ha captures o escacs possibles, atura’t i compara com a mínim dues jugades.', habit: 'Juga una partida i compara dues jugades candidates abans de cada decisió important.', cost: fast.cost, clar: fast.z >= 2, refs: refs(fast.x), match: c => fast.x.some(e => c.id === `${e.g.id}:${e.m.ply}`) });
   const pt = (g: Game) => (g.result === 'win' ? 1 : g.result === 'draw' ? 0.5 : 0), avg = games.reduce((s, g) => s + pt(g), 0) / games.length;
   for (const o of openings(games)) {
-    if (o.n < 5 || avg - o.score < 0.12) continue;
+    const z = (avg - o.score) / Math.sqrt(Math.max(0.05, avg * (1 - avg)) / o.n); if (o.n < 6 || avg - o.score < 0.12 || z < 1) continue;
     const gs = games.filter(g => g.opening === o.name && g.color === o.color);
-    out.push({ id: `obertura-${o.color}-${o.name}`, title: `${nom(o.name)} amb ${o.color === 'white' ? 'blanques' : 'negres'} et va malament`, stat: `Hi treus el ${pct(o.score * 100)} dels punts en ${o.n} partides; la teva mitjana és del ${pct(avg * 100)}.`, advice: 'Repassa les derrotes i mira en quina jugada comences a estar pitjor.', habit: `Repassa les primeres 10 jugades de la teva última derrota amb ${nom(o.name)}.`, cost: ((avg - o.score) * 100 * o.n) / games.length, refs: gs.filter(g => g.result === 'loss').slice(0, 3).map(g => ({ game: g.id })), match: c => gs.some(g => g.id === c.gameId) });
+    out.push({ id: `obertura-${o.color}-${o.name}`, title: `${nom(o.name)} amb ${o.color === 'white' ? 'blanques' : 'negres'} et va malament`, stat: `Hi treus el ${pct(o.score * 100)} dels punts en ${o.n} partides; la teva mitjana és del ${pct(avg * 100)}.`, advice: 'Repassa les derrotes i mira en quina jugada comences a estar pitjor.', habit: `Repassa les primeres 10 jugades de la teva última derrota amb ${nom(o.name)}.`, cost: ((avg - o.score) * 100 * o.n) / games.length, clar: z >= 2, refs: gs.filter(g => g.result === 'loss').slice(0, 3).map(g => ({ game: g.id })), match: c => gs.some(g => g.id === c.gameId) });
   }
   return out.sort((a, b) => b.cost - a.cost);
 }

@@ -6,7 +6,7 @@ import { Chess, type Move, type Square } from 'chess.js';
 import { Chessground } from 'chessground';
 import type { Api } from 'chessground/api';
 import type { Key } from 'chessground/types';
-import { analyse, catalan, dayStr, firstTries, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
+import { mostra, analyse, catalan, dayStr, firstTries, addDays, diagnose, fromPgn, makeCards, MIN_GAMES, openings, playUci, review, session, streak, type Weakness } from './core.ts';
 import { CURSOS } from './cursos.ts';
 import { FINALS } from './finals.ts';
 import { DB, STORES } from './db.ts';
@@ -25,6 +25,7 @@ import type { Memoria } from './domini.ts';
 import { LLICONS } from './escola.ts';
 import { nom } from './noms.ts';
 import { LOGO, changed, ICON, lastWeek, look, marks, path, play, TAULERS, TEMES, type Tauler, type Tema } from './aspecte.ts';
+import { evolucio, MIN_EVO } from './evolucio.ts';
 import { keepAwake, keepData, lliscar, offline, watchVersion } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
 import type { Engine } from './engine.ts';
@@ -74,7 +75,18 @@ async function addGames(g: Game[]) {
   S.games.push(...add); sortGames(); await S.db!.put('games', add.map(x => [x.id, x])); return add.length;
 }
 async function addCards(c: Card[]) { const add = c.filter(x => !S.cards.has(x.id)); add.forEach(x => S.cards.set(x.id, x)); await S.db!.put('cards', add.map(x => [x.id, x])); }
-function refresh() { weak = diagnose(S.games, S.an, m => m.theme ?? null); ensurePlan(); }
+let evo: ReturnType<typeof evolucio> = { n: 0, ritme: '', ara: 0, abans: 0, l: [] };
+const num1 = (n: number) => dec(n);
+const FLETXA = { millor: 'Millores', pitjor: 'Ha empitjorat', igual: 'Sense canvi clar' };
+/** Exercicis propis d'aquest tipus fets l'últim mes. */
+const fets = (w: Weakness) => { const d = addDays(dayStr(), -30), ids = new Set([...S.cards.values()].filter(w.match).map(c => c.id)); return firstTries(S.attempts).filter(a => a.date > d && ids.has(a.card)).length; };
+function millora() {
+  const f = evo.ritme ? ` ${evo.ritme === 'bullet' || evo.ritme === 'blitz' ? 'de ' : ''}${evo.ritme}` : '';
+  if (!evo.l.length) return `<section class="grup"><h2>Estàs millorant?</h2><div class="say"><p>Per dir-t’ho sense enganyar-te em calen ${MIN_EVO} partides analitzades del mateix ritme. En tinc ${evo.n}.</p></div></section>`;
+  const ord = [evo.l[0], ...weak.flatMap(w => evo.l.find(x => x.id === w.id) ?? []), ...evo.l.slice(1)].filter((x, i, l) => l.indexOf(x) === i).slice(0, 5), max = Math.max(...ord.flatMap(x => [x.abans, x.ara]), 0.1);
+  return `<section class="grup"><h2>Estàs millorant?</h2><p class="mut small">Les ${evo.ara} últimes partides${f} comparades amb les ${evo.abans} anteriors. Menys errors és millor.</p><ul class="list panell">${ord.map(x => `<li class="evo ${x.canvi}"><b>${esc(x.name.charAt(0).toUpperCase() + x.name.slice(1))}</b><span class="estat">${FLETXA[x.canvi]}</span>${([['Abans', x.abans], ['Ara', x.ara]] as const).map(([t, v]) => `<span class="evo-f"><span>${t}</span><span class="bar"><i style="width:${(v / max) * 100}%"></i></span><span class="num">${num1(v)}</span></span>`).join('')}</li>`).join('')}</ul><p class="mut small">Errors per partida. «Sense canvi clar» vol dir que la diferència pot ser casualitat. Que millorin els números no demostra que sigui només per l’entrenament.</p></section>`;
+}
+function refresh() { evo = evolucio(S.games, S.an, m => m.theme ?? null); weak = diagnose(S.games, S.an, m => m.theme ?? null); ensurePlan(); }
 const sortErrors = (a: Analysis) => { const l = a.mistakes.filter(m => m.kind === 'posicio' && m.theme === undefined); l.forEach(m => (m.theme = themeOf(m))); return l.length > 0; };
 /** Classifica un sol cop les anàlisis antigues, de la més nova a la més vella i sense encallar la pantalla. */
 async function sortOld() {
@@ -292,7 +304,7 @@ function avui() {
     ...(p.min === 10 ? [] : [{ on: p.habitDone, act: `data-a="habit" aria-pressed="${p.habitDone}"`, t: 'Objectiu per a la pròxima partida', sub: `${p.habit} Marca-ho quan ho hagis fet.`, min: 2, head: 'Et queda posar-ho en pràctica', go: '' }])];
   const ara = items.find(x => !x.on), fetes = items.filter(x => x.on).length;
   app.innerHTML = `<section class="field"><div class="wrap two home"><div class="stackv"><h1>${p.complete || !ara ? 'Feina feta per avui' : ara.head}</h1>
-  ${path(p.done, p.target)}<p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.`}</p>
+  ${path(p.done, p.target)}<p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : S.an.size < MIN_GAMES ? `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.` : 'Ara mateix cap punt feble destaca: avui, una mica de tot.'}</p>
   <div class="row">${!p.complete && ara?.go ? `<button ${ara.act}>${ara.go}</button>` : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p>${lastWeek(S.days, dayStr())}</div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
   <section class="wrap stackv">${ultima()}${weekRow()}<div><h2>Pla de ${p.min} minuts</h2><p class="mut small">${fetes} de ${items.length} activitats fetes</p></div><ul class="list panell pla">${items.map(x => `<li${x === ara && !p.complete ? ' class="ara"' : ''}><button class="item" ${x.act}><span class="tick ${x.on ? 'on' : ''}">${x.on ? '✓' : ''}</span><span><b>${esc(x.t)}</b><span class="mut">${esc(x.sub)}</span></span><span class="num">${x.min} min</span></button></li>`).join('')}</ul>${p.min === 10 ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 7 && (!S.saved || S.saved < addDays(dayStr(), -30)) ? '<p class="mut small">El teu progrés només és en aquest dispositiu. <a href="#configuracio">Fes-ne una còpia</a> per no perdre’l.</p>' : ''}</section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
@@ -413,11 +425,15 @@ function partida() {
   const gf = document.querySelector<HTMLElement>('#graf'); if (gf) gf.onclick = e => { const r = gf.getBoundingClientRect(), n = a!.win.length - 1; let p = Math.round(((e.clientX - r.left) / r.width) * n); const near = [...key, ...rv].map(z => z.ply).sort((u, v) => Math.abs(u + 1 - p) - Math.abs(v + 1 - p))[0]; if (near !== undefined && (Math.abs(near + 1 - p) / n) * r.width < 14) p = near; S.at = p; render(); };
   if (a) { goodChips(g, h); findGood(g, h); }
 }
+function tendencia(w: Weakness) {
+  const e = evo.l.find(x => x.id === w.id), n = fets(w); if (!e && !n) return '';
+  return `<p class="mut small">${e ? `${FLETXA[e.canvi]}: abans ${num1(e.abans)} per partida, ara ${num1(e.ara)}. ` : ''}${n ? `Hi has fet ${n} ${n === 1 ? 'exercici' : 'exercicis'} l’últim mes.` : ''}</p>`;
+}
 function diagnostic() {
   if (!S.an.size) return empty();
-  const top = weak.slice(0, 3), max = top[0]?.cost || 1;
-  app.innerHTML = `<div class="wrap stackv"><h1>${top.length ? 'Què et fa perdre més' : 'Encara no hi ha prou dades'}</h1><p class="mut">${top.length ? `Basat en ${S.an.size} partides analitzades. La barra compara el pes estimat de cada punt feble; poden coincidir en els mateixos errors.` : S.an.size < MIN_GAMES ? `Calen almenys ${MIN_GAMES} partides analitzades; en tinc ${S.an.size}.` : `En ${S.an.size} partides no hi ha cap patró prou repetit. És millor no treure’n conclusions.`}</p>
-  <div>${top.map((w, i) => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p>${esc(w.stat)}</p><p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button class="${i ? 'alt' : ''}" data-w="${esc(w.id)}">Entrena-ho</button></div><ul class="list panell">${w.refs.map(r => `<li><button class="item plain" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}><span>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `<span class="mut small">Jugada ${(r.ply >> 1) + 1}</span>` : ''}</span>${ICON.seg}</button></li>`).join('')}</ul></section>`).join('')}</div>
+  const top = weak.slice(0, 3), max = top[0]?.cost || 1, ms = mostra(S.games, S.an);
+  app.innerHTML = `<div class="wrap stackv"><h1>${top.length ? 'Què et fa perdre més' : 'Encara no hi ha prou dades'}</h1><p class="mut">${top.length ? `Miro les teves últimes ${ms.games.length} partides${ms.ritme ? ` ${ms.ritme === 'bullet' || ms.ritme === 'blitz' ? 'de ' : ''}${ms.ritme}` : ''}, perquè el diagnòstic parli de com jugues ara. La barra compara quant et costa cada cosa.` : S.an.size < MIN_GAMES ? `Calen almenys ${MIN_GAMES} partides analitzades; en tinc ${S.an.size}.` : `En ${S.an.size} partides no hi ha cap patró prou repetit. És millor no treure’n conclusions.`}</p>
+  <div>${top.map((w, i) => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p><span class="segur ${w.clar ? 'si' : ''}">${w.clar ? 'Patró clar' : 'Possible, encara per confirmar'}</span></p><p>${esc(w.stat)}</p>${tendencia(w)}<p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button class="${i ? 'alt' : ''}" data-w="${esc(w.id)}">Entrena-ho</button></div><ul class="list panell">${w.refs.map(r => `<li><button class="item plain" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}><span>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `<span class="mut small">Jugada ${(r.ply >> 1) + 1}</span>` : ''}</span>${ICON.seg}</button></li>`).join('')}</ul></section>`).join('')}</div>
   ${reasonsBlock()}<h2>Obertures</h2><ul class="list panell"><li><a class="item plain" href="#formacio"><b>Domina les obertures</b>${ICON.seg}</a></li><li><a class="item plain" href="#obertures"><b>Practica on et desvies</b>${ICON.seg}</a></li></ul><div class="scroll panell taula"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(nom(o.name))}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 interface Pt { x: string; y: number }
@@ -439,7 +455,7 @@ function progres() {
   const t = dayStr(), tries = firstTries(S.attempts), wk = tries.filter(a => a.date > addDays(t, -7)), cl = [...new Set(S.games.filter(g => g.rating).map(g => g.timeClass))], old = [...S.games].reverse();
   if (!cl.includes(S.cls)) S.cls = cl.sort((a, b) => old.filter(g => g.timeClass === b).length - old.filter(g => g.timeClass === a).length)[0] ?? '';
   app.innerHTML = `<section class="field"><div class="wrap stackv"><h1>Progrés</h1><div class="kpis"><div><b class="num">${streak(S.days, t)}</b>${streak(S.days, t) === 1 ? 'dia' : 'dies'} de ratxa</div><div><b class="num">${wk.length ? Math.round((wk.filter(a => a.ok).length / wk.length) * 100) + ' %' : '–'}</b>encert en 7 dies</div><div><b class="num">${[...S.cards.values()].filter(c => c.box >= 3).length}</b>exercicis consolidats</div></div><div class="row"><a class="btn alt" href="#setmana">Resum setmanal</a></div></div></section>
-  <div class="wrap stackv progres"><div class="stackv">${cl.length < 2 ? '' : `<div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div>`}<section id="elo" class="say graella"></section></div><section id="err" class="say graella"></section><section id="acc" class="say graella"></section><section class="grup"><h2>El teu entrenament</h2><ul class="list panell">${([['Finals superats', Object.keys(S.finals).length, FINALS.length], ['Lliçons de l’escola', LLICONS.filter(l => S.school[`l:${l.id}`]).length, LLICONS.length], ['Obertures començades', Object.keys(S.courses).length, CURSOS.length]] as const).map(([t, n, m]) => `<li class="dada"><span>${t}</span><b class="num">${n} de ${m}</b><span class="bar"><i style="width:${(n / m) * 100}%"></i></span></li>`).join('')}<li class="dada"><span>Nivell de problemes</span><b class="num">${S.level || 'Encara no n’has fet cap'}</b></li></ul></section></div>`;
+  <div class="wrap stackv progres">${millora()}<div class="stackv">${cl.length < 2 ? '' : `<div class="row tabs">${cl.map(k => `<button data-c="${esc(k)}" aria-pressed="${k === S.cls}">${esc(CLS[k] ?? k)}</button>`).join('')}</div>`}<section id="elo" class="say graella"></section></div><section id="err" class="say graella"></section><section id="acc" class="say graella"></section><section class="grup"><h2>El teu entrenament</h2><ul class="list panell">${([['Finals superats', Object.keys(S.finals).length, FINALS.length], ['Lliçons de l’escola', LLICONS.filter(l => S.school[`l:${l.id}`]).length, LLICONS.length], ['Obertures començades', Object.keys(S.courses).length, CURSOS.length]] as const).map(([t, n, m]) => `<li class="dada"><span>${t}</span><b class="num">${n} de ${m}</b><span class="bar"><i style="width:${(n / m) * 100}%"></i></span></li>`).join('')}<li class="dada"><span>Nivell de problemes</span><b class="num">${S.level || 'Encara no n’has fet cap'}</b></li></ul></section></div>`;
   chart('elo', `Elo en ${(CLS[S.cls] ?? '').toLowerCase()}`, old.filter(g => g.timeClass === S.cls && g.rating).map(g => ({ x: date(g.endTime), y: g.rating })), n => String(Math.round(n)));
   const an = old.filter(g => S.an.has(g.id) && g.timeClass === S.cls), gr = an.map(g => S.an.get(g.id)!.mistakes.filter(m => m.sev === 'greu').length);
   chart('err', `Errors greus per partida en ${(CLS[S.cls] ?? '').toLowerCase()}, mitjana de 5`, an.slice(4).map((g, i) => ({ x: date(g.endTime), y: gr.slice(i, i + 5).reduce((s, x) => s + x, 0) / 5 })), n => dec(n), true);
