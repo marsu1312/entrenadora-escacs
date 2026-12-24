@@ -100,3 +100,4 @@ body{height:auto;min-height:100%}#top>div{min-height:54px}.two.top>.fix{position
 .wrap.two.top:not(.lliure)>.board{--w:min(100% + 20px,52svh);width:var(--w);margin-inline:calc((100% - var(--w))/2)}.wrap .fix .board:not(.mini){width:min(100%,max(280px,43svh));margin-inline:auto}.two.top>.fix+*{margin-top:14px}}
 .barra>button.alt{width:46px}.barra #ara{flex-basis:58px;font-size:min(calc(16px*var(--k)),18px)}.barra #ara span{font-size:min(calc(14px*var(--k)),16px)}.barra>button:not(.alt),.barra>.btn{padding-inline:11px;font-size:min(calc(16px*var(--k)),17px)}
 @media(max-width:679px){body:has(.fix) #nav{display:none}main:has(.fix){padding-bottom:calc(20px + var(--low))}.fix+.stackv .say{padding:12px 14px}}
+.entre{justify-content:space-between}.fix .board,.fix .board *{touch-action:pan-y}

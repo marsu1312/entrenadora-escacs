@@ -31,3 +31,10 @@ export function offline() {
   for (const [rel, href] of [['manifest', 'manifest.webmanifest'], ['apple-touch-icon', 'gambit-180.png'], ['icon', 'gambit-192.png']]) { const l = document.createElement('link'); l.rel = rel; l.href = href; document.head.append(l); }
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+/** Lliscar el dit de costat: cap a l'esquerra avança, cap a la dreta recula. La vora queda lliure per al gest de tornar de l'iPhone. */
+export function lliscar(el: HTMLElement, f: (d: 1 | -1) => void) {
+  let x = 0, y = 0, ok = false;
+  el.addEventListener('touchstart', e => { const t = e.touches[0]; x = t.clientX; y = t.clientY; ok = e.touches.length === 1 && x > 24; }, { passive: true });
+  el.addEventListener('touchend', e => { const t = e.changedTouches[0], dx = t.clientX - x; if (ok && Math.abs(dx) > 40 && Math.abs(dx) > 1.6 * Math.abs(t.clientY - y)) f(dx < 0 ? 1 : -1); ok = false; }, { passive: true });
+}
