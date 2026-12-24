@@ -15,7 +15,7 @@ describe('què aconsegueix una jugada', () => {
 });
 describe('explicació completa', () => {
   it('cap error es queda sense motiu ni consell, i el català és correcte', () => {
-    for (const m of all) { const d = detail(m), t = [d.lead, ...d.bad, ...d.good, d.tip].join(' '); expect(d.good.length).toBeGreaterThan(0); expect(d.tip).toBeTruthy(); expect(t).not.toMatch(/undefined|NaN|estavan|atacata|\bde (una|igualada)\b/); }
+    for (const m of all) { const d = detail(m), t = [d.lead, ...d.bad, ...d.good, d.tip].join(' '); expect(d.good.length).toBeGreaterThan(0); if (m.kind !== 'posicio') expect(d.tip).toBeTruthy(); expect(t).not.toMatch(/undefined|NaN|estavan|atacata|\bde (una|igualada)\b/); }
   });
   it('les variants comencen amb la jugada feta i la millor', () => { for (const m of all) { const l = lines(m); expect(l.bad[0].lan).toBe(m.played); expect(l.good[0].lan).toBe(m.best); } });
   it('explica un error de posició amb fets', () => { const d = detail(by('f1c4', 'r3k1nr')); expect(d.lead).toContain('de guanyada (90\u00a0%) a igualada (51\u00a0%)'); expect(d.bad.join()).toContain('No resol el perill sobre el peó de c2'); expect(d.good.join()).toContain('enroca'); });

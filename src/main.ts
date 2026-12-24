@@ -20,11 +20,12 @@ import { adjust, startLevel } from './problemes.ts';
 import { dailyPlan, hub, inDrill, pantalles, puzzles, reasonsBlock, startGame, weekRow } from './pantalles.ts';
 import { inLesson } from './formacio.ts';
 import { inAula } from './aula.ts';
-import { acabat, actualitza, barreja, EXPLICA, grup, MINUTS } from './pla.ts';
+import { acabat, compta, actualitza, barreja, EXPLICA, grup, MINUTS } from './pla.ts';
 import type { Memoria } from './domini.ts';
 import { LLICONS } from './escola.ts';
 import { nom } from './noms.ts';
 import { LOGO, changed, ICON, lastWeek, look, marks, path, play, TAULERS, TEMES, type Tauler, type Tema } from './aspecte.ts';
+import { comprova, comprovable } from './objectiu.ts';
 import { evolucio, MIN_EVO } from './evolucio.ts';
 import { keepAwake, keepData, lliscar, offline, watchVersion } from './mobil.ts';
 import type { Analysis, Attempt, Card, DayPlan, Game, Mistake, Prefs } from './types.ts';
@@ -86,7 +87,7 @@ function millora() {
   const ord = [evo.l[0], ...weak.flatMap(w => evo.l.find(x => x.id === w.id) ?? []), ...evo.l.slice(1)].filter((x, i, l) => l.indexOf(x) === i).slice(0, 5), max = Math.max(...ord.flatMap(x => [x.abans, x.ara]), 0.1);
   return `<section class="grup"><h2>Estàs millorant?</h2><p class="mut small">Les ${evo.ara} últimes partides${f} comparades amb les ${evo.abans} anteriors. Menys errors és millor.</p><ul class="list panell">${ord.map(x => `<li class="evo ${x.canvi}"><b>${esc(x.name.charAt(0).toUpperCase() + x.name.slice(1))}</b><span class="estat">${FLETXA[x.canvi]}</span>${([['Abans', x.abans], ['Ara', x.ara]] as const).map(([t, v]) => `<span class="evo-f"><span>${t}</span><span class="bar"><i style="width:${(v / max) * 100}%"></i></span><span class="num">${num1(v)}</span></span>`).join('')}</li>`).join('')}</ul><p class="mut small">Errors per partida. «Sense canvi clar» vol dir que la diferència pot ser casualitat. Que millorin els números no demostra que sigui només per l’entrenament.</p></section>`;
 }
-function refresh() { evo = evolucio(S.games, S.an, m => m.theme ?? null); weak = diagnose(S.games, S.an, m => m.theme ?? null); ensurePlan(); }
+function refresh() { evo = evolucio(S.games, S.an, m => m.theme ?? null); weak = diagnose(S.games, S.an, m => m.theme ?? null); ensurePlan(); miraObjectiu(); }
 const sortErrors = (a: Analysis) => { const l = a.mistakes.filter(m => m.kind === 'posicio' && m.theme === undefined); l.forEach(m => (m.theme = themeOf(m))); return l.length > 0; };
 /** Classifica un sol cop les anàlisis antigues, de la més nova a la més vella i sense encallar la pantalla. */
 async function sortOld() {
@@ -101,7 +102,8 @@ function ensurePlan() {
   const t = dayStr(), p = S.plan, min = MINUTS[S.prefs.plan];
   if (p?.date === t && (p.target || p.done || p.complete)) { if (!p.complete && S.an.size && !p.extras.length && !p.reviewed) { const n = dailyPlan(min, pickReview()); p.review = n.review; p.extras = n.extras; } return; }
   const n = S.an.size ? dailyPlan(min, pickReview()) : { exercicis: min === 10 ? 5 : 8, extras: [] };
-  S.plan = { date: t, min, target: cardsToday(n.exercicis).length, done: 0, review: n.review, reviewed: false, habit: (mainReason(S.reasons) && REASON[mainReason(S.reasons)!].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extras: n.extras };
+  const mr = mainReason(S.reasons);
+  S.plan = { date: t, min, objectiu: mr ? undefined : weak[0]?.id, inici: Date.now() / 1000, target: cardsToday(n.exercicis).length, done: 0, review: n.review, reviewed: false, habit: (mr && REASON[mr].habit) ?? weak[0]?.habit ?? 'Juga una partida i, abans de cada jugada, mira els escacs i les captures de tots dos bàndols.', habitDone: false, complete: false, extras: n.extras };
   if (S.an.size) kv('plan', S.plan);
 }
 const EXTRA = { llico: 'Aprèn una obertura', obertura: 'Practica una obertura', final: 'Practica un final', escola: 'Lliçó de l’escola', repas: 'Repassa el que has après' };
@@ -111,13 +113,18 @@ function switchPlan(plan: Prefs['plan']) {
   const n = dailyPlan(MINUTS[plan], p.review ?? pickReview()); p.min = MINUTS[plan]; p.target = p.done + cardsToday(Math.max(0, n.exercicis - p.done)).length;
   if (!p.reviewed) p.review = n.review; p.extras = barreja(p.extras.filter(x => x.done), n.extras); planCheck();
 }
+/** Si després de començar el pla hi ha una partida analitzada, l'app mira sola si s'ha complert l'objectiu. */
+function miraObjectiu() {
+  const p = S.plan; if (!p || p.date !== dayStr() || p.min === 10 || p.habitDone || !comprovable(p.objectiu)) return;
+  for (const g of S.games.filter(g => g.endTime > (p.inici ?? Infinity) && S.an.has(g.id)).sort((a, b) => a.endTime - b.endTime)) { const c = comprova(p.objectiu, g, S.an.get(g.id)!); if (!c) continue; p.habitDone = true; p.resultat = `${c.ok ? 'Aconseguit' : 'Encara no'} contra ${g.opp}: ${c.text}.`; planCheck(); return; }
+}
 function pickReview() {
   const done: string[] = JSON.parse(store.get('entrenadora-repassades:' + S.user) ?? '[]'), c = S.games.filter(g => S.an.get(g.id)?.mistakes.some(m => m.sev !== 'imprecisio') && !done.includes(g.id));
   return (c.find(g => g.result === 'loss') ?? c[0])?.id;
 }
 export function planCheck() {
   const p = S.plan!, ok = acabat(p);
-  if (ok && !p.complete) { p.complete = true; if (!S.days.includes(p.date)) S.days.push(p.date); kv('days', S.days); }
+  if (ok) p.complete = true; if ((ok || compta(p)) && !S.days.includes(p.date)) { S.days.push(p.date); kv('days', S.days); }
   kv('plan', p);
 }
 
@@ -192,7 +199,7 @@ export function panel(m: Mistake, game: string) {
   const d = detail(m), P = esc(catalan(sanOf(m.fen, m.played))), G = esc(catalan(sanOf(m.fen, m.best))), ul = (x: string[]) => x.map(t => `<li>${esc(t)}</li>`).join('');
   return `<p>${esc(d.lead)}</p><div class="tabs dos"><button data-v="bad" aria-pressed="true">${P}: què falla</button><button data-v="good" aria-pressed="false">${G}: la millor</button></div>${VARIANT}
   <ul class="why" data-p="bad"><li id="tbad" hidden></li>${ul(d.bad)}</ul><ul class="why" data-p="good" hidden>${ul(d.good)}<li id="tgood" hidden></li></ul>
-  <p class="consell"><b>Per la pròxima:</b> ${esc(d.tip)}</p>
+  ${d.tip ? `<p class="consell"><b>Per la pròxima:</b> ${esc(d.tip)}</p>` : ''}
   <h4>Per què et va passar?</h4><div class="row tabs compact">${(Object.keys(REASON) as Reason[]).map(k => `<button data-r="${esc(`${k}|${game}:${m.ply}`)}" aria-pressed="${S.reasons[`${game}:${m.ply}`] === k}">${REASON[k].short}</button>`).join('')}</div>`;
 }
 /** Les amenaces es calculen en obrir l'error; la resta de l'explicació surt a l'instant. */
@@ -301,12 +308,12 @@ function avui() {
     ...(p.min === 30 ? extra('apren') : []),
     ...(g ? [{ on: p.reviewed, act: 'data-a="review"', t: `Repassa la partida contra ${g.opp}`, sub: `${RES[g.result]}, ${date(g.endTime)}: mira tots els moments clau.`, min: 5, head: 'Ara, repassa una partida', go: 'Repassa la partida' }] : []),
     ...(p.min === 30 ? [] : extra('apren')), ...extra('practica'),
-    ...(p.min === 10 ? [] : [{ on: p.habitDone, act: `data-a="habit" aria-pressed="${p.habitDone}"`, t: 'Objectiu per a la pròxima partida', sub: `${p.habit} Marca-ho quan ho hagis fet.`, min: 2, head: 'Et queda posar-ho en pràctica', go: '' }])];
+    ...(p.min === 10 ? [] : [{ on: p.habitDone, act: `data-a="habit" aria-pressed="${p.habitDone}"`, t: 'Objectiu per a la pròxima partida', sub: p.resultat && p.habitDone ? p.resultat : `${p.habit} ${comprovable(p.objectiu) ? 'Quan l’acabis, ho comprovo jo.' : 'Marca-ho quan ho hagis fet.'}`, min: 2, head: 'Et queda posar-ho en pràctica', go: '' }])];
   const ara = items.find(x => !x.on), fetes = items.filter(x => x.on).length;
   app.innerHTML = `<section class="field"><div class="wrap two home"><div class="stackv"><h1>${p.complete || !ara ? 'Feina feta per avui' : ara.head}</h1>
   ${path(p.done, p.target)}<p>${weak[0] ? `Prioritat: ${esc(weak[0].title.charAt(0).toLowerCase() + weak[0].title.slice(1))}.` : S.an.size < MIN_GAMES ? `Em calen ${MIN_GAMES} partides analitzades per trobar els teus punts febles; de moment en tinc ${S.an.size}.` : 'Ara mateix cap punt feble destaca: avui, una mica de tot.'}</p>
-  <div class="row">${!p.complete && ara?.go ? `<button ${ara.act}>${ara.go}</button>` : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Completa el pla d’avui per començar la ratxa.'}</p>${lastWeek(S.days, dayStr())}</div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
-  <section class="wrap stackv">${ultima()}${weekRow()}<div><h2>Pla de ${p.min} minuts</h2><p class="mut small">${fetes} de ${items.length} activitats fetes</p></div><ul class="list panell pla">${items.map(x => `<li${x === ara && !p.complete ? ' class="ara"' : ''}><button class="item" ${x.act}><span class="tick ${x.on ? 'on' : ''}">${x.on ? '✓' : ''}</span><span><b>${esc(x.t)}</b><span class="mut">${esc(x.sub)}</span></span><span class="num">${x.min} min</span></button></li>`).join('')}</ul>${p.min === 10 ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 7 && (!S.saved || S.saved < addDays(dayStr(), -30)) ? '<p class="mut small">El teu progrés només és en aquest dispositiu. <a href="#configuracio">Fes-ne una còpia</a> per no perdre’l.</p>' : ''}</section>`;
+  <div class="row">${!p.complete && ara?.go ? `<button ${ara.act}>${ara.go}</button>` : next ? '<button data-a="train">Fes més exercicis</button>' : ''}</div><p class="mut">${n ? `Ratxa: ${n} ${n === 1 ? 'dia' : 'dies'}` : 'Fes els exercicis i una activitat més, i començaràs una ratxa.'}${n && !p.complete ? S.days.includes(dayStr()) ? '. Avui ja compta; el que queda és extra.' : '. Avui comptarà amb els exercicis i una activitat més.' : ''}</p>${lastWeek(S.days, dayStr())}</div>${next ? '<div class="board" id="b"></div>' : ''}</div></section>
+  <section class="wrap stackv">${ultima()}${weekRow()}<div><h2>Pla de ${p.min} minuts</h2><p class="mut small">${fetes} de ${items.length} activitats fetes</p></div><ul class="list panell pla">${items.map(x => `<li${x === ara && !p.complete ? ' class="ara"' : ''}><button class="item" ${x.act}><span class="tick ${x.on ? 'on' : ''}">${x.on ? '✓' : ''}</span><span><b>${esc(x.t)}</b><span class="mut">${esc(x.sub)}</span></span><span class="num">${x.min} min</span></button></li>`).join('')}</ul>${p.min === 10 ? `<p class="mut"><b>Quan juguis:</b> ${esc(p.habit)}</p>` : ''}${!S.demo && S.days.length >= 3 && (!S.saved || S.saved < addDays(dayStr(), -14)) ? `<div class="say"><p><b>${S.saved ? 'Fa dies que no deses cap còpia' : 'Encara no tens cap còpia'}.</b> El teu progrés només és en aquest dispositiu: si el perds, no el puc recuperar.</p><div class="row"><button class="alt" data-a="export">Desa una còpia</button></div></div>` : ''}</section>`;
   if (next) board($('#b'), next.fen, { side: next.color, last: next.prev });
 }
 
@@ -393,9 +400,9 @@ function graph(win: number[], key: Mistake[], rv: { ply: number }[]) {
 }
 /** Què endur-se de la partida, quan ja s'ha recorregut. */
 function resum(g: Game, h: Move[], key: Mistake[], rv: { ply: number; used: boolean | null }[]) {
-  const n = key.filter(m => m.sev === 'greu').length, k = key.length - n, pitjor = [...key].sort((a, b) => b.loss - a.loss)[0], op = rv.filter(x => x.used !== null), ap = op.filter(x => x.used).length, num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`;
+  const n = key.filter(m => m.sev === 'greu').length, k = key.length - n, ord = [...key].sort((a, b) => b.loss - a.loss), pitjor = ord[0], tip = ord.map(m => detail(m).tip).find(Boolean), op = rv.filter(x => x.used !== null), ap = op.filter(x => x.used).length, num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`;
   const plural = (x: number, a: string, b: string) => `${x} ${x === 1 ? a : b}`;
-  return `<div class="say"><h3>Resum: ${RES[g.result].toLowerCase()} contra ${esc(g.opp)}</h3><ul class="why"><li>${key.length ? `Has fet ${[n && plural(n, 'error greu', 'errors greus'), k && plural(k, n ? 'error més petit' : 'error', n ? 'errors més petits' : 'errors')].filter(Boolean).join(' i ')}.` : 'No has fet cap error important. Molt bé!'}</li>${op.length ? `<li>El rival t’ha donat ${plural(op.length, 'oportunitat', 'oportunitats')} i ${ap ? `n’has aprofitat ${ap}` : 'no n’has aprofitat cap'}.</li>` : ''}</ul>${pitjor ? `<p><b>El moment que més t’ha costat:</b> ${num(pitjor.ply)} ${esc(catalan(h[pitjor.ply].san))}. ${esc(detail(pitjor).lead)}</p><p class="consell"><b>Emporta’t això:</b> ${esc(detail(pitjor).tip)}</p><div><button class="alt" data-ply="${pitjor.ply}">Torna-hi</button></div>` : ''}</div>`;
+  return `<div class="say"><h3>Resum: ${RES[g.result].toLowerCase()} contra ${esc(g.opp)}</h3><ul class="why"><li>${key.length ? `Has fet ${[n && plural(n, 'error greu', 'errors greus'), k && plural(k, n ? 'error més petit' : 'error', n ? 'errors més petits' : 'errors')].filter(Boolean).join(' i ')}.` : 'No has fet cap error important. Molt bé!'}</li>${op.length ? `<li>El rival t’ha donat ${plural(op.length, 'oportunitat', 'oportunitats')} i ${ap ? `n’has aprofitat ${ap}` : 'no n’has aprofitat cap'}.</li>` : ''}</ul>${pitjor ? `<p><b>El moment que més t’ha costat:</b> ${num(pitjor.ply)} ${esc(catalan(h[pitjor.ply].san))}. ${esc(detail(pitjor).lead)}</p>${tip ? `<p class="consell"><b>Emporta’t això:</b> ${esc(tip)}</p>` : ''}<div><button class="alt" data-ply="${pitjor.ply}">Torna-hi</button></div>` : ''}</div>`;
 }
 let vista = '';
 function partida() {
@@ -433,8 +440,8 @@ function diagnostic() {
   if (!S.an.size) return empty();
   const top = weak.slice(0, 3), max = top[0]?.cost || 1, ms = mostra(S.games, S.an);
   app.innerHTML = `<div class="wrap stackv"><h1>${top.length ? 'Què et fa perdre més' : 'Encara no hi ha prou dades'}</h1><p class="mut">${top.length ? `Miro les teves últimes ${ms.games.length} partides${ms.ritme ? ` ${ms.ritme === 'bullet' || ms.ritme === 'blitz' ? 'de ' : ''}${ms.ritme}` : ''}, perquè el diagnòstic parli de com jugues ara. La barra compara quant et costa cada cosa.` : S.an.size < MIN_GAMES ? `Calen almenys ${MIN_GAMES} partides analitzades; en tinc ${S.an.size}.` : `En ${S.an.size} partides no hi ha cap patró prou repetit. És millor no treure’n conclusions.`}</p>
-  <div>${top.map((w, i) => `<section class="weak"><h2>${esc(w.title)}</h2><div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p><span class="segur ${w.clar ? 'si' : ''}">${w.clar ? 'Patró clar' : 'Possible, encara per confirmar'}</span></p><p>${esc(w.stat)}</p>${tendencia(w)}<p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button class="${i ? 'alt' : ''}" data-w="${esc(w.id)}">Entrena-ho</button></div><ul class="list panell">${w.refs.map(r => `<li><button class="item plain" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}><span>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `<span class="mut small">Jugada ${(r.ply >> 1) + 1}</span>` : ''}</span>${ICON.seg}</button></li>`).join('')}</ul></section>`).join('')}</div>
-  ${reasonsBlock()}<h2>Obertures</h2><ul class="list panell"><li><a class="item plain" href="#formacio"><b>Domina les obertures</b>${ICON.seg}</a></li><li><a class="item plain" href="#obertures"><b>Practica on et desvies</b>${ICON.seg}</a></li></ul><div class="scroll panell taula"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(nom(o.name))}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${Math.round(o.score * 100)} %</td></tr>`).join('')}</tbody></table></div></div>`;
+  <div>${top.map((w, i) => `${i ? `<details class="weak"><summary><h2>${esc(w.title)}</h2>${ICON.seg}</summary>` : `<section class="weak"><h2>${esc(w.title)}</h2>`}<div class="bar"><i style="width:${(w.cost / max) * 100}%"></i></div><p><span class="segur ${w.clar ? 'si' : ''}">${w.clar ? 'Patró clar' : 'Possible, encara per confirmar'}</span></p><p>${esc(w.stat)}</p>${tendencia(w)}<p><b>Què fer-hi:</b> ${esc(w.advice)}</p><div class="row"><button class="${i ? 'alt' : ''}" data-w="${esc(w.id)}">Entrena-ho</button></div><ul class="list panell">${w.refs.map(r => `<li><button class="item plain" data-g="${esc(r.game)}" ${r.ply !== undefined ? `data-ply="${r.ply}"` : ''}><span>${esc(S.games.find(g => g.id === r.game)?.opp)}${r.ply !== undefined ? `<span class="mut small">Jugada ${(r.ply >> 1) + 1}</span>` : ''}</span>${ICON.seg}</button></li>`).join('')}</ul>${i ? '</details>' : '</section>'}`).join('')}</div>
+  ${reasonsBlock()}<h2>Obertures</h2><ul class="list panell"><li><button class="item plain" data-x="llicons"><span><b>Les teves obertures</b><span class="mut">Resultats, on et desvies i lliçons</span></span>${ICON.seg}</button></li></ul></div>`;
 }
 interface Pt { x: string; y: number }
 function chart(id: string, title: string, pts: Pt[], fmt: (n: number) => string, zero = false) {

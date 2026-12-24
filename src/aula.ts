@@ -59,12 +59,14 @@ function mou(u: string) {
 interface Aula { l: Llico; i: number; review: boolean; note: string; solved: string; tried: number[]; miss: boolean; res: (boolean | undefined)[]; counted: boolean }
 let A: Aula | null = null;
 export const inAula = () => !!A;
-function openLlico(l: Llico, review = false) { A = { l, i: review ? l.fitxes.length : 0, review, note: '', solved: '', tried: [], miss: false, res: [], counted: false }; show('escola'); }
+/** Bloc de l'última lliçó oberta: en tornar-hi continua desplegat. */
+let bloc = '';
+function openLlico(l: Llico, review = false) { bloc = l.id; A = { l, i: review ? l.fitxes.length : 0, review, note: '', solved: '', tried: [], miss: false, res: [], counted: false }; show('escola'); }
 function escola() {
   if (A) return aula(); const n = LLICONS.filter(l => S.school[`l:${l.id}`]).length, s = seguent(S.school, weak.map(w => w.id));
   app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Escola</h1><p class="mut">Tot el joc en ${LLICONS.length} lliçons curtes. Primer la idea, després la trobes tu al tauler, i al final la practiques.</p><div><p class="small">${n} de ${LLICONS.length} lliçons fetes</p><div class="bar"><i style="width:${(n / LLICONS.length) * 100}%"></i></div></div>
   ${s ? `<button class="item plain say" data-x="llico:${s.l.id}"><span><b>${s.feble ? 'Recomanada per a tu' : n ? 'Continua' : 'Comença per aquí'}: ${esc(s.l.name)}</b><span class="mut">${s.feble ? 'Treballa un dels teus punts febles.' : esc(s.l.tag)}</span></span>${ICON.seg}</button>` : ''}</div>
-  ${ESCOLA.map(b => `<section class="stackv" style="gap:2px"><h2>${esc(b.name)}</h2><p class="mut">${esc(b.x)}</p><ul class="list panell">${b.l.map(l => { const r = S.school[`l:${l.id}`], f = l.proves[0]; return `<li><button class="item pic" data-x="llico:${l.id}">${thumb(posicio(f.pos).fen(), f.side ?? 'white', !!r)}<span><b>${esc(l.name)}</b><span class="mut">${esc(l.tag)}</span></span><span class="small">${r ? (r.box >= 3 ? 'Dominada' : 'Feta') : ''}</span></button></li>`; }).join('')}</ul></section>`).join('')}</div>`;
+  ${ESCOLA.map(b => `<details class="bloc" ${b.l.some(l => l.id === (bloc || s?.l.id)) ? 'open' : ''}><summary><span><h2>${esc(b.name)}</h2><span class="mut small">${b.l.filter(l => S.school[`l:${l.id}`]).length} de ${b.l.length} fetes</span></span>${ICON.seg}</summary><p class="mut">${esc(b.x)}</p><ul class="list panell">${b.l.map(l => { const r = S.school[`l:${l.id}`], f = l.proves[0]; return `<li><button class="item pic" data-x="llico:${l.id}">${thumb(posicio(f.pos).fen(), f.side ?? 'white', !!r)}<span><b>${esc(l.name)}</b><span class="mut">${esc(l.tag)}</span></span><span class="small">${r ? (r.box >= 3 ? 'Dominada' : 'Feta') : ''}</span></button></li>`; }).join('')}</ul></details>`).join('')}</div>`;
 }
 function aula() {
   const s = A!, { l } = s, nf = l.fitxes.length, total = nf + l.proves.length, f = l.fitxes[s.i], q = l.proves[s.i - nf]; let play: ((u: string) => void) | undefined, ms: any[] = [], body = '', row = '', g = posicio((f ?? q ?? l.fitxes[0]).pos), side = (f ?? q ?? l.fitxes[0]).side ?? 'white';

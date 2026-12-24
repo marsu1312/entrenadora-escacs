@@ -35,7 +35,7 @@ export interface Card {
 }
 export interface Step { reply: string; solutions: string[] }
 export interface Attempt { date: string; card: string; ok: boolean }
-export interface DayPlan { date: string; target: number; done: number; review?: string; reviewed: boolean; habit: string; habitDone: boolean; complete: boolean; min: 10 | 20 | 30; extras: Extra[] }
+export interface DayPlan { date: string; target: number; done: number; review?: string; reviewed: boolean; habit: string; habitDone: boolean; /** Punt feble de l'objectiu, quan va començar el pla i què ha trobat l'app a la partida. */ objectiu?: string; inici?: number; resultat?: string; complete: boolean; min: 10 | 20 | 30; extras: Extra[] }
 export interface Prefs { size: 'normal' | 'gran' | 'molt-gran'; plan: 'curt' | 'complet' | 'llarg'; theme?: 'auto' | 'clar' | 'fosc'; board?: 'granat' | 'fusta' | 'verd' | 'blau'; sound?: boolean }
 /** Pràctica del dia: una lliçó, una obertura o un final. */
 export interface Extra { type: 'llico' | 'obertura' | 'final' | 'escola' | 'repas'; id: string; name: string; done: boolean; min?: number }

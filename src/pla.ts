@@ -30,6 +30,8 @@ export function marca(p: DayPlan, x: Extra): boolean {
 /** En canviar de durada, el que ja és fet es conserva. */
 export const barreja = (fets: Extra[], nous: Extra[]) => [...fets, ...nous.filter(n => !fets.some(f => grup(f) === grup(n)))];
 export const acabat = (p: DayPlan) => p.done >= p.target && (p.reviewed || !p.review) && p.extras.every(x => x.done) && (p.min === 10 || p.habitDone);
+/** El dia compta per a la ratxa amb els exercicis i una activitat més; la resta del pla és extra. */
+export const compta = (p: DayPlan) => { const o = [...(p.review ? [p.reviewed] : []), ...p.extras.map(x => x.done)]; return p.done >= p.target && (o.length ? o.some(Boolean) : p.target > 0); };
 /** Plans desats per versions anteriors: una sola activitat i marca de pla curt. */
 export function actualitza(p: any): DayPlan | null {
   if (!p) return null; const { extra, short, ...r } = p; return { ...r, min: r.min ?? (short ? 10 : 20), extras: r.extras ?? (extra ? [{ ...extra, min: 5 }] : []) };

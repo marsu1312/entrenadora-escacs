@@ -1,11 +1,13 @@
 import { Chess } from 'chess.js';
-import { catalan } from './core.ts';
+import { catalan, openings } from './core.ts';
 import { path, thumb } from './aspecte.ts';
 import { apren, domini } from './domini.ts';
 import { LINIES } from './linies.ts';
 import { courseOf, CURSOS, type Curs, type Mark } from './cursos.ts';
 import { $, app, board, esc, go, kv, render, S, X } from './main.ts';
-import { devs, lessonDone, pantalles, startGame } from './pantalles.ts';
+import { devs, filaDesvio, lessonDone, pantalles, startGame } from './pantalles.ts';
+import { nom } from './noms.ts';
+import type { Deviation } from './obertures.ts';
 
 const PARTS = ['Idea', 'Jugades', 'Pla', 'Alerta', 'Repte'];
 interface Lesson { c: Curs; part: number; i: number; note: string; show: boolean; tried: number[]; solved: string; ok: number; missed: boolean; t: number; counted?: boolean }
@@ -18,13 +20,17 @@ const upTo = (c: Curs, n: number) => at(c.steps.slice(0, n).map(s => s[0]));
 const shapes = (m: Mark[], brush = 'green') => m.map(x => (x.length > 2 ? { orig: x.slice(0, 2), dest: x.slice(2, 4), brush } : { orig: x, brush })) as any[];
 
 /* ---------- Llista ---------- */
+const cursDe = (d: Deviation) => { const g = S.games.find(x => x.id === d.game); return g && courseOf(g); };
+/** Els errors d'obertura de les partides pròpies, per lliçó. */
+function desvios(l: Deviation[]) { const m = new Map<string, Deviation[]>(); for (const d of l) { const c = cursDe(d); if (c) m.set(c.id, [...(m.get(c.id) ?? []), d]); } return m; }
 function list() {
   const n = new Map<Curs, { n: number; pts: number }>();
   for (const g of S.games) { const c = courseOf(g); if (c) { const o = n.get(c) ?? { n: 0, pts: 0 }; o.n++; o.pts += g.result === 'win' ? 1 : g.result === 'draw' ? 0.5 : 0; n.set(c, o); } }
+  const D = devs(), de = desvios(D), sol = D.filter(d => !cursDe(d));
   const mine = [...n].sort((a, b) => b[1].n - a[1].n).map(x => x[0]), rest = CURSOS.filter(c => !n.has(c));
-  const row = (c: Curs) => { const p = n.get(c), d = domini(S.school, c, !!S.courses[c.id]); return `<li><button class="item pic" data-x="obre:${c.id}">${thumb(upTo(c, c.steps.length).fen(), c.side, d.sap === d.n)}<span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}</span></span><span class="small">${d.nom ? `<b class="good">${d.nom}</b><br>` : ''}${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
+  const row = (c: Curs) => { const p = n.get(c), d = domini(S.school, c, !!S.courses[c.id]); return `<li><button class="item pic" data-x="obre:${c.id}">${thumb(upTo(c, c.steps.length).fen(), c.side, d.sap === d.n)}<span><b>${esc(c.name)}</b><span class="mut">${esc(c.tag)}${p ? `. ${p.n} ${p.n === 1 ? 'partida' : 'partides'}${p.n >= 5 ? `, ${Math.round((p.pts / p.n) * 100)} % dels punts` : ''}` : ''}${de.get(c.id)?.length ? `. <b>${de.get(c.id)!.length === 1 ? '1 error' : `${de.get(c.id)!.length} errors`} per corregir</b>` : ''}</span></span><span class="small">${d.nom ? `<b class="good">${d.nom}</b><br>` : ''}${c.side === 'white' ? 'Blanques' : 'Negres'}</span></button></li>`; };
   const block = (t: string, l: Curs[]) => (l.length ? `<section class="stackv" style="gap:2px"><h2>${t}</h2><ul class="list panell">${l.map(row).join('')}</ul></section>` : '');
-  app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Domina les obertures</h1><p class="mut">Cada obertura té la seva idea, les respostes més habituals del rival i el pla del mig joc. Per començar en tens prou amb una de blanques i dues de negres: una contra e4 i una contra d4.</p></div>${block('Les que jugues', mine)}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}</div>`;
+  app.innerHTML = `<div class="wrap stackv" style="gap:28px"><div class="stackv"><h1>Obertures</h1><p class="mut">Cada obertura té la seva idea, les respostes més habituals del rival i el pla del mig joc. Per començar en tens prou amb una de blanques i dues de negres: una contra e4 i una contra d4.</p></div>${block('Les que jugues', mine)}${sol.length ? `<section class="stackv" style="gap:2px"><h2>Errors en altres obertures</h2><p class="mut">No tenen lliçó per al color que portaves, però pots practicar la posició on et desvies.</p><ul class="list panell">${sol.slice(0, 6).map(d => filaDesvio(d, `${esc(nom(d.opening))}, amb ${d.color === 'white' ? 'blanques' : 'negres'}. `)).join('')}</ul></section>` : ''}${block(mine.length ? 'Més amb blanques' : 'Amb blanques', rest.filter(c => c.side === 'white'))}${block(mine.length ? 'Més amb negres' : 'Amb negres', rest.filter(c => c.side === 'black'))}${S.games.length ? `<details><summary>Resultats de cada obertura</summary><div class="scroll panell taula"><table><thead><tr><th>Obertura</th><th>Color</th><th>Partides</th><th>Punts</th></tr></thead><tbody>${openings(S.games).slice(0, 10).map(o => `<tr><td>${esc(nom(o.name))}</td><td>${o.color === 'white' ? 'Blanques' : 'Negres'}</td><td class="num">${o.n}</td><td class="num">${o.n < 5 ? '–' : `${Math.round(o.score * 100)} %`}</td></tr>`).join('')}</tbody></table></div><p class="mut small">Amb menys de 5 partides no dono percentatge: diria poca cosa.</p></details>` : ''}</div>`;
 }
 
 /* ---------- Lliçó ---------- */
@@ -54,7 +60,7 @@ function lesson() {
   } else {
     fen = upTo(c, c.view ?? c.steps.length).fen(); marks = shapes(c.marks); const dv = devs().some(d => { const g = S.games.find(x => x.id === d.game); return g && courseOf(g) === c; });
     body = `<h1 style="font-size:calc(30px*var(--k))">Ja saps què busques</h1><div class="say"><h3>${esc(c.name)} en una frase</h3><p>${esc(c.sum)}</p></div><p>${s.ok} de ${c.quiz.length} reptes encertats a la primera.${s.counted ? ' Compta com a pràctica d’avui.' : ''}</p>`;
-    row = `${s.counted ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}<button ${s.counted ? 'class="alt"' : ''} data-x="provala">Juga-la contra el motor</button>${dv ? '<button class="alt" data-x="vista:obertures">Practica on et desvies</button>' : ''}<button class="alt" data-x="tornaobertura">Segueix amb les variants</button>`;
+    row = `${s.counted ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}<button ${s.counted ? 'class="alt"' : ''} data-x="provala">Juga-la contra el motor</button>${dv ? '<button class="alt" data-x="tornaobertura">Practica on et desvies</button>' : ''}<button class="alt" data-x="tornaobertura">Segueix amb les variants</button>`;
   }
   app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv">${body}<div class="row">${row}</div><div class="moments parts" role="group" aria-label="Parts de la lliçó">${PARTS.map((p, i) => `<button data-x="apartat:${i}" aria-pressed="${i === s.part}">${p}</button>`).join('')}</div></div></div>`;
   const b = board($('#b'), fen, { side: c.side, last, play }); if (marks.length) b.setAutoShapes(marks);
@@ -73,9 +79,10 @@ function answer(u: string) {
 }
 /** Tot el que hi ha per aprendre d'una obertura, per ordre. */
 function fitxa() {
-  const c = F!, d = domini(S.school, c, !!S.courses[c.id]), e = LINIES[c.id], st = (k: number) => { const r = S.school[`v:${c.id}:${k}`]; return r ? (r.box >= 3 ? 'Dominada' : 'Apresa') : !k && S.courses[c.id] ? 'Apresa' : ''; };
+  const c = F!, dv = desvios(devs()).get(c.id) ?? [], d = domini(S.school, c, !!S.courses[c.id]), e = LINIES[c.id], st = (k: number) => { const r = S.school[`v:${c.id}:${k}`]; return r ? (r.box >= 3 ? 'Dominada' : 'Apresa') : !k && S.courses[c.id] ? 'Apresa' : ''; };
   const row = (attr: string, on: boolean, t: string, x: string, r = '') => `<li><button class="item" ${attr}><span class="tick ${on ? 'on' : ''}">${on ? '✓' : ''}</span><span><b>${esc(t)}</b><span class="mut">${esc(x)}</span></span><span class="small">${r}</span></button></li>`;
   app.innerHTML = `<div class="wrap two top lliure"><div class="board" id="b"></div><div class="stackv"><div><h1>${esc(c.name)}</h1><p class="mut">${c.side === 'white' ? 'Amb blanques' : 'Amb negres'} · ${esc(c.tag)}</p></div><div><div style="max-width:220px">${path(d.sap, d.n)}</div><p class="small" style="margin-top:6px">${d.fort === d.n ? 'La domines: recordes totes les línies després de dies.' : d.sap === d.n ? `Ja la coneixes tota. En domines ${d.fort} de ${d.n}: el repàs farà la resta.` : `${d.sap} de ${d.n} línies apreses.`}</p></div>
+  ${dv.length ? `<section class="stackv" style="gap:2px"><h2>On et desvies tu</h2><p class="mut small">Surt de les teves partides. Practica cada posició fins que la jugada bona et surti sola.</p><ul class="list panell">${dv.slice(0, 5).map(d => filaDesvio(d)).join('')}</ul></section><h2>La lliçó</h2>` : ''}
   <ul class="list panell">${row(`data-x="curs:${c.id}"`, !!S.courses[c.id], 'La idea i la línia principal', 'Què busques, com es juga i què has de vigilar', st(0))}${e.l.map((l, i) => row(`data-x="linia:${c.id}:${i + 1}"`, !!st(i + 1), l.t, l.x, st(i + 1))).join('')}</ul>
   ${d.sap ? `<div class="row"><button data-x="sorpresa:${c.id}">Partida de pràctica</button></div><p class="mut small">Comença en una de les línies que ja saps, a l’atzar, i continues contra el motor.</p>` : ''}
   <h2>I després de l’obertura?</h2><div class="say"><p><b>On ataques.</b> ${esc(e.mig.atac)}</p><p><b>Quins canvis et convenen.</b> ${esc(e.mig.canvis)}</p><p><b>Quin final t’espera.</b> ${esc(e.mig.final)}</p></div></div></div>`;

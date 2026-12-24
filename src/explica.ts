@@ -124,7 +124,7 @@ export function detail(m: Mistake): Detail {
   if (diff >= 1 && !mate && m.kind === 'posicio') { W.push(`Comparant les dues variants, amb ${G} acabes amb ${pts(diff)} més de material.`); tip ||= 'Compta les captures fins al final abans de decidir.'; }
   if (m.kind === 'mat-permes' && G) W.unshift(`Amb ${G} no hi ha cap mat forçat.`);
   if (!W.length) W.push('No hi trobo cap motiu tàctic: la diferència és de posició. Compara les dues variants al tauler.');
-  tip ||= { 'tactica-permesa': 'Busca la resposta més molesta del rival abans de moure.', penjada: 'Abans de moure, repassa totes les captures que té el rival.', posicio: 'Si dubtes, compara dues jugades: què ataca cadascuna i què deixa sense defensar.' }[m.kind as string] ?? '';
+  tip ||= { 'tactica-permesa': 'Busca la resposta més molesta del rival abans de moure.', penjada: 'Abans de moure, repassa totes les captures que té el rival.' }[m.kind as string] ?? '';
   const theme = (['defensa', 'rei', 'desenvolupament', 'passiva'] as Theme[]).find(t => T.has(t)) ?? (m.phase === 'final' ? 'final' : p.captured && r?.to === p.to && r.captured ? 'canvi' : null);
   return { lead, bad: B, good: W, tip, theme };
 }

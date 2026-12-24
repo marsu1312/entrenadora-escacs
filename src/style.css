@@ -106,3 +106,6 @@ body{height:auto;min-height:100%}#top>div{min-height:54px}.two.top>.fix{position
 .evo{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:baseline;justify-content:space-between;padding-block:14px}.evo b{line-height:1.25;max-width:100%}.estat{font-size:calc(14px*var(--k));font-weight:600;color:var(--mut)}.millor .estat{color:var(--act)}.pitjor .estat{color:var(--bad)}
 .evo-f{flex:0 0 100%;display:grid;grid-template-columns:calc(52px*var(--k)) minmax(0,1fr) calc(30px*var(--k));gap:10px;align-items:center;font-size:calc(14px*var(--k));color:var(--mut)}.evo-f .num{text-align:end;color:var(--ink)}.evo-f:nth-child(3) .bar i{background:var(--mut)}
 .res.win{color:light-dark(#065c57,var(--act))}.res.loss{color:light-dark(#96201a,var(--bad))}
+/* Blocs plegables */
+:is(.weak,.bloc) summary{display:flex;justify-content:space-between;align-items:center;gap:12px;list-style:none;padding:0;min-height:44px}:is(.weak,.bloc) summary::-webkit-details-marker{display:none}:is(.weak,.bloc) summary svg{flex:none;transition:transform .15s}:is(.weak,.bloc)[open] summary svg{transform:rotate(90deg)}
+details.weak{display:block}details.weak[open]>*+*{margin-top:12px}.bloc summary>span{display:grid;gap:2px}.bloc .list.panell{margin-top:10px}
