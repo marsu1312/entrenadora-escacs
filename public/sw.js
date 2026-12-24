@@ -1,5 +1,5 @@
 // Desa l'app per fer-la servir sense connexió. Amb connexió, sempre es busca primer la versió nova.
-const C = 'entrenadora-5', FILES = ['./', 'manifest.webmanifest', 'gambit-180.png', 'gambit-192.png', 'gambit-512.png'];
+const C = 'entrenadora-6', FILES = ['./', 'manifest.webmanifest', 'gambit-180.png', 'gambit-192.png', 'gambit-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('entrenadora-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

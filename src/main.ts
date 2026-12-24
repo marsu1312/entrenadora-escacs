@@ -170,45 +170,51 @@ export function board(el: HTMLElement, fen: string, o: { side: Game['color']; la
 }
 
 /* ---------- Explicació d'un error ---------- */
-const V = { l: { bad: [], good: [] } as { bad: Move[]; good: Move[] }, ply: 0, which: 'good' as 'bad' | 'good', i: 0, side: 'white' as Game['color'] };
-let vcg: Api | null = null; const known = new Map<string, { bad?: string; good?: string }>();
+const V = { l: { bad: [], good: [] } as { bad: Move[]; good: Move[] }, ply: 0, which: 'good' as 'bad' | 'good', i: 0, side: 'white' as Game['color'], arrows: [] as [string, string][] };
+const known = new Map<string, { bad?: string; good?: string }>();
+/** La variant es mou al tauler gran, que sempre queda a la vista. */
+const VARIANT = `<div class="variant"><button class="alt" data-vs="-1" aria-label="Enrere en la variant">${ICON.ant}</button><p id="vm" aria-live="polite"></p><button class="alt" data-vs="1" aria-label="Endavant en la variant">${ICON.seg}</button></div>`;
 export function panel(m: Mistake, game: string) {
   const d = detail(m), P = esc(catalan(sanOf(m.fen, m.played))), G = esc(catalan(sanOf(m.fen, m.best))), ul = (x: string[]) => x.map(t => `<li>${esc(t)}</li>`).join('');
-  return `<p>${esc(d.lead)}</p><h4>Què falla amb ${P}</h4><ul class="why"><li id="tbad" hidden></li>${ul(d.bad)}</ul><h4>Per què ${G} és millor</h4><ul class="why">${ul(d.good)}<li id="tgood" hidden></li></ul>
-  <p><b>Per la pròxima:</b> ${esc(d.tip)}</p><h4>Mira-ho al tauler</h4><div class="row tabs"><button data-v="bad" aria-pressed="false">Després de ${P}</button><button data-v="good" aria-pressed="false">Amb ${G}</button></div><div id="var"></div>
+  return `<p>${esc(d.lead)}</p><div class="tabs dos"><button data-v="bad" aria-pressed="true">${P}: què falla</button><button data-v="good" aria-pressed="false">${G}: la millor</button></div>${VARIANT}
+  <ul class="why" data-p="bad"><li id="tbad" hidden></li>${ul(d.bad)}</ul><ul class="why" data-p="good" hidden>${ul(d.good)}<li id="tgood" hidden></li></ul>
+  <p class="consell"><b>Per la pròxima:</b> ${esc(d.tip)}</p>
   <h4>Per què et va passar?</h4><div class="row tabs compact">${(Object.keys(REASON) as Reason[]).map(k => `<button data-r="${esc(`${k}|${game}:${m.ply}`)}" aria-pressed="${S.reasons[`${game}:${m.ply}`] === k}">${REASON[k].short}</button>`).join('')}</div>`;
 }
 /** Les amenaces es calculen en obrir l'error; la resta de l'explicació surt a l'instant. */
 export async function wire(m: Mistake, side: Game['color']) {
-  vcg?.destroy(); vcg = null; V.l = lines(m); V.ply = m.ply; V.side = side; const none = () => { const u = document.querySelector('.why'); if (u && !u.querySelector('li:not([hidden])')) u.previousElementSibling!.remove(); };
+  Object.assign(V, { l: lines(m), ply: m.ply, side, which: 'bad', i: -1, arrows: [[m.played, 'red'], [m.best, 'green']] }); drawVar(false);
+  const none = () => { const u = document.querySelector('[data-p=bad]'); if (u && !u.querySelector('li:not([hidden])')) u.innerHTML = '<li>Avança la variant amb la fletxa per veure què passa.</li>'; };
   const k = m.fen + m.played, box = $('#tbad');
   try { if (!known.has(k)) known.set(k, await threats(m, (await getEngine()).urgent)); } catch { none(); return; }
   if (!box.isConnected) return; const t = known.get(k)!;
   for (const [id, x] of [['#tbad', t.bad], ['#tgood', t.good]] as const) if (x) { $(id).textContent = x; $(id).hidden = false; }
   none();
 }
-function drawVar() {
-  const l = V.l[V.which]; V.i = Math.max(0, Math.min(l.length - 1, V.i)); const x = l[V.i], n = V.ply;
+function drawVar(mou = true) {
+  const l = V.l[V.which]; V.i = Math.max(-1, Math.min(l.length - 1, V.i)); const x = l[V.i], n = V.ply;
   document.querySelectorAll<HTMLElement>('[data-v]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === V.which)));
-  if (!document.querySelector('#vb')) $('#var').innerHTML = '<div class="board mini" id="vb"><div></div></div><div class="row" style="justify-content:center"><button class="alt" data-vs="-1" aria-label="Enrere en la variant">←</button><button class="alt" data-vs="1" aria-label="Endavant en la variant">→</button></div><p id="vm" class="small" aria-live="polite"></p>';
-  $<HTMLButtonElement>('[data-vs="-1"]').disabled = V.i === 0; $<HTMLButtonElement>('[data-vs="1"]').disabled = V.i === l.length - 1;
-  $('#vm').innerHTML = l.map((y, i) => { const p = n + i, no = !(p % 2) ? `${(p >> 1) + 1}. ` : i ? '' : `${(p >> 1) + 1}… `, s = no + esc(catalan(y.san)); return i === V.i ? `<b>${s}</b>` : s; }).join(' ');
-  const o = { fen: x.after, orientation: V.side, lastMove: [x.from, x.to] as Key[], check: /[+#]/.test(x.san), turnColor: x.color === 'w' ? 'black' as const : 'white' as const };
-  if (vcg) vcg.set(o); else vcg = Chessground($('#vb').firstElementChild as HTMLElement, { ...o, viewOnly: true, coordinates: true, drawable: { enabled: false } });
+  document.querySelectorAll<HTMLElement>('[data-p]').forEach(b => (b.hidden = b.dataset.p !== V.which));
+  $<HTMLButtonElement>('[data-vs="-1"]').disabled = V.i < 0; $<HTMLButtonElement>('[data-vs="1"]').disabled = V.i >= l.length - 1;
+  const vm = $('#vm'); vm.innerHTML = l.map((y, i) => { const p = n + i, no = !(p % 2) ? `${(p >> 1) + 1}. ` : i ? '' : `${(p >> 1) + 1}… `, t = no + esc(catalan(y.san)); return i === V.i ? `<b>${t}</b>` : t; }).join(' ');
+  const b = vm.querySelector('b'); vm.scrollLeft = b ? b.offsetLeft - vm.clientWidth / 2 : 0; if (!mou || !cg || !l.length) return;
+  const bar = document.querySelector('#ara'); if (bar) bar.classList.toggle('fora', V.i >= 0);
+  const first = l[0], before = cg.getFen(); cg.set({ fen: x ? x.after : first.before, orientation: V.side, viewOnly: true, movable: { color: undefined, dests: new Map() }, highlight: { custom: new Map() }, lastMove: x ? [x.from, x.to] as Key[] : undefined, check: x ? /[+#]/.test(x.san) : new Chess(first.before).isCheck(), turnColor: (x ? x.color === 'b' : first.color === 'w') ? 'white' : 'black' });
+  cg.setAutoShapes(x ? [] : V.arrows.map(([u, brush]) => ({ orig: u.slice(0, 2) as Key, dest: u.slice(2, 4) as Key, brush })));
+  if (x && before !== cg.getFen()) play(x.captured ? 'captura' : 'mou');
 }
 
 /* ---------- Comentari de qualsevol jugada ---------- */
 const comments = new Map<string, Comment>(); let asked = '';
 function commentHtml(c: Comment) {
   const P = esc(catalan(c.played[0].san)), G = c.better.length ? esc(catalan(c.better[0].san)) : '';
-  return `<p>${esc(c.lead)}</p><ul class="why">${c.facts.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${c.next.length ? `<h4>${c.nextTitle}</h4><ul class="why">${c.next.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-  <h4>Mira-ho al tauler</h4><div class="row tabs"><button data-v="bad" aria-pressed="false">Després de ${P}</button>${G ? `<button data-v="good" aria-pressed="false">Amb ${G}</button>` : ''}</div><div id="var"></div>`;
+  return `<p>${esc(c.lead)}</p>${G ? `<div class="tabs dos"><button data-v="bad" aria-pressed="true">Després de ${P}</button><button data-v="good" aria-pressed="false">Amb ${G}</button></div>` : ''}${VARIANT}<ul class="why">${c.facts.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${c.next.length ? `<h4>${c.nextTitle}</h4><ul class="why">${c.next.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}`;
 }
 async function loadComment(g: Game, h: Move[], ply: number) {
   const k = `${g.id}:${ply}`, box = $('#com'), mine = h[ply].color === (g.color === 'white' ? 'w' : 'b');
   try {
     if (!comments.has(k)) { box.innerHTML = '<p>Ho miro…</p>'; comments.set(k, await comment(h[ply], h[ply - 1], h[ply + 1], mine, (await getEngine()).urgent)); }
-    if (!box.isConnected) return; const c = comments.get(k)!; box.innerHTML = commentHtml(c); vcg?.destroy(); vcg = null; Object.assign(V, { l: { bad: c.played, good: c.better }, ply, side: g.color });
+    if (!box.isConnected) return; const c = comments.get(k)!; box.innerHTML = commentHtml(c); Object.assign(V, { l: { bad: c.played, good: c.better }, ply, side: g.color, which: 'bad', i: -1, arrows: [[h[ply].lan, 'blue']] }); drawVar(false);
   } catch { if (box.isConnected) box.innerHTML = '<p>El motor no ha respost. Torna-ho a provar.</p>'; }
 }
 /** Busca les jugades bones quan s'obre la partida, darrere de tot el que la persona demani. */
@@ -308,7 +314,7 @@ function entrena() {
   const c = s.list[s.i], g = S.games.find(x => x.id === c.gameId), end = s.solved || s.showed, mk = S.an.get(c.gameId)?.mistakes.find(m => m.ply === c.ply), pub = c.gameId === 'lichess';
   const { chess, last } = positionAt(c, s.step), sol = solutionsAt(c, s.step)[0], all = c.steps && s.showed ? c.steps.length : s.step, full = [c.solutions[0], ...(c.steps ?? []).slice(0, all).flatMap(x => [x.reply, x.solutions[0]])], w = new Chess(c.fen), sans = full.map(u => catalan(playUci(w, u)?.san ?? ''));
   const title = s.solved ? (s.failed ? 'Ara sí' : s.step ? 'Combinació completa' : 'Correcte') : `La solució era ${esc(sans.join(' '))}`;
-  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><div>${marks(s.res, s.total, s.i)}<p class="mut num">${s.i >= s.total ? `Repetició ${s.i - s.total + 1} de ${s.list.length - s.total}` : `${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.total}`}${pub ? ` · dificultat ${c.rate}` : ''}</p></div><h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>
+  app.innerHTML = `<div class="wrap two top"><div class="board" id="b"></div><div class="stackv"><div>${marks(s.res, s.total, s.i)}<p class="mut num">${s.i >= s.total ? `Repetició ${s.i - s.total + 1} de ${s.list.length - s.total}` : `${pub ? 'Problema' : 'Exercici'} ${s.i + 1} de ${s.total}`}${pub ? ` · dificultat ${c.rate}` : ''}</p></div>${end ? '' : `<h1 style="font-size:calc(30px*var(--k))">${c.color === 'white' ? 'Juguen blanques' : 'Juguen negres'}</h1>`}
   <div id="say" class="say" aria-live="polite">${end ? `<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3 class="${s.solved && !s.failed ? 'good' : ''}">${title}</h3><button data-a="next">Següent</button></div>${s.alt ? `<p>${esc(catalan(sanOf(c.fen, s.alt)))} també és bona. La principal era ${esc(sans[0])}.</p>` : s.solved && s.step && !pub ? `<p>${esc(sans.join(' '))}</p>` : ''}${mk ? panel(mk, c.gameId) : `<p>${c.played ? `A la partida vas jugar ${esc(catalan(sanOf(c.fen, c.played)))}. ` : ''}${esc(c.text)}</p>`}${pub ? `<p class="mut small">Solució: ${esc(c.line.map(catalan).join(' '))}. Problema de la base pública de Lichess.</p>` : ''}` : s.wait ? '<p><b class="good">Correcte.</b> Miro si la combinació continua…</p>' : `<p>${s.note || (pub ? 'Troba la millor jugada. Pot ser una combinació de diverses jugades.' : 'Troba la jugada bona. En aquesta posició et vas equivocar.')}</p>`}</div>
   ${end ? '<div class="row"><button class="alt" data-x="continua">Continua contra el motor</button></div>' : s.wait ? '' : `<div class="row"><button class="alt" data-a="hint" ${s.hint === 2 ? 'disabled' : ''}>${s.hint ? 'Quina peça?' : 'Pista'}</button><button class="alt" data-a="show">Mostra la solució</button></div>`}
   ${g ? `<p class="mut small">Partida contra ${esc(g.opp)}, ${date(g.endTime)}</p>` : ''}</div></div>`;
@@ -364,6 +370,7 @@ function graph(win: number[], key: Mistake[], rv: { ply: number }[]) {
   const n = win.length - 1; if (n < 2) return ''; const x = (i: number) => (i / n) * 100, dot = (p: number, c: string) => `<i class="${c}" style="left:${x(p + 1)}%;top:${100 - win[Math.min(n, p + 1)]}%"></i>`;
   return `<div id="graf" class="graf" role="img" aria-label="Gràfic de la partida: comences amb un ${Math.round(win[0])} % i acabes amb un ${Math.round(win[n])} %"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100L${win.map((w, i) => `${x(i).toFixed(2)} ${(100 - w).toFixed(1)}`).join('L')}L100 100Z"/><line x1="0" x2="100" y1="50" y2="50"/></svg><u style="left:${x(Math.min(n, S.at))}%"></u>${key.map(m => dot(m.ply, 'k')).join('')}${rv.map(r => dot(r.ply, 'r')).join('')}</div><p class="mut small">${key.length ? ' <span class="bad">●</span> Errors teus &nbsp;' : ''}${rv.length ? ' <span class="good">●</span> Errors del rival' : ''}</p>`;
 }
+let vista = '';
 function partida() {
   const g = S.games.find(x => x.id === S.gameId); if (!g) return go('partides');
   const c = new Chess(); try { c.loadPgn(g.pgn); } catch { app.innerHTML = '<p class="wrap">No puc llegir aquesta partida.</p>'; return; }
@@ -375,15 +382,17 @@ function partida() {
   }
   const w = a ? a.win[Math.min(S.at, a.win.length - 1)] : 50, me = Math.round(g.color === 'white' ? w : 100 - w), num = (p: number) => `${(p >> 1) + 1}${p % 2 ? '…' : '.'}`, last = key.length > 0 && m === key.at(-1), nx = key.find(x => x.ply > S.at);
   const rv = a ? rivalErrors(a.win, g.color === 'white') : [], re = rv.find(x => x.ply === S.at), gd = a?.good?.find(x => x.ply === S.at), auto = !m && (re || gd), show = !m && S.at < h.length && (auto || asked === `${g.id}:${S.at}`);
-  app.innerHTML = `<div class="wrap two top"><div class="stackv"><div class="board" id="b"></div><div class="row steps"><button class="alt" data-s="-1" ${S.at ? '' : 'disabled'} aria-label="Jugada anterior">${ICON.ant}</button><span class="num">${S.at < h.length ? `${num(S.at)} ${esc(catalan(h[S.at].san))}` : 'Final'}</span><button class="alt" data-s="1" ${S.at < h.length ? '' : 'disabled'} aria-label="Jugada següent">${ICON.seg}</button></div></div>
+  app.innerHTML = `<div class="wrap two top"><div class="fix"><div class="board" id="b"></div><div class="barra"><button class="alt" data-s="-1" ${S.at ? '' : 'disabled'} aria-label="Jugada anterior">${ICON.ant}</button><span class="num" id="ara"><b>${S.at < h.length ? `${num(S.at)} ${esc(catalan(h[S.at].san))}` : 'Final'}</b>${a ? `<span>${me} %</span>` : ''}</span><button class="alt" data-s="1" ${S.at < h.length ? '' : 'disabled'} aria-label="Jugada següent">${ICON.seg}</button>${nx && !(S.plan?.review === g.id && S.plan.reviewed) ? `<button data-ply="${nx.ply}">Moment següent</button>` : S.plan?.review === g.id && (last || S.plan.reviewed) ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}</div></div>
   <div class="stackv">
-  ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p>${graph(a.win.map(x => (g.color === 'white' ? x : 100 - x)), key, rv)}</div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
-  ${key.length ? `<div class="moments" role="group" aria-label="Moments clau">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
   ${m ? `<div class="say"><h3 class="${m.sev === 'greu' ? 'bad' : ''}">${{ greu: 'Error greu', error: 'Error', imprecisio: 'Imprecisió' }[m.sev]}: ${num(m.ply)} ${esc(catalan(h[m.ply].san))}</h3>${panel(m, g.id)}<p class="mut small">${m.spent !== undefined ? `Hi vas pensar ${Math.round(m.spent)} s. ` : ''}Fletxa vermella: la teva jugada. Verda: la millor.</p></div>` : S.at >= h.length ? '' : show ? `<div class="say"><h3 class="${gd ? 'good' : ''}">${gd ? 'Jugada bona' : re ? 'Error del rival' : h[S.at].color === (g.color === 'white' ? 'w' : 'b') ? 'La teva jugada' : 'Jugada del rival'}: ${num(S.at)} ${esc(catalan(h[S.at].san))}</h3><div id="com" class="stackv" style="gap:8px" aria-live="polite"></div></div>` : '<div><button class="alt" data-a="explain">Explica aquesta jugada</button></div>'}
-  <div class="row">${nx && !(S.plan?.review === g.id && S.plan.reviewed) ? `<button data-ply="${nx.ply}">Moment següent</button>` : S.plan?.review === g.id && (last || S.plan.reviewed) ? '<a class="btn" href="#avui">Continua el pla</a>' : ''}${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div>
-  <div><h1 style="font-size:calc(26px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(nom(g.opening))} · ${date(g.endTime)}</p></div>
+  ${a ? `<div><p class="small">La teva probabilitat de guanyar: <b class="num">${me} %</b></p>${graph(a.win.map(x => (g.color === 'white' ? x : 100 - x)), key, rv)}</div>` : '<p>Aquesta partida encara no està analitzada.</p>'}
+  ${key.length ? `<h3>Els teus errors</h3><div class="moments" role="group" aria-label="Moments clau">${key.map(x => `<button data-ply="${x.ply}" aria-pressed="${x === m}">${num(x.ply)} ${esc(catalan(h[x.ply].san))}</button>`).join('')}</div>` : a ? '<p>No hi has fet cap error important.</p>' : ''}
   ${rv.length ? `<h3>Errors del rival</h3><div class="moments">${rv.map(x => chip(h, x.ply, x.used === null ? '' : x.used ? ' · aprofitat' : ' · escapat')).join('')}</div>` : ''}${a ? '<div id="good" class="stackv"></div>' : ''}
+  <div><h1 style="font-size:calc(26px*var(--k))">Contra ${esc(g.opp)}</h1><p class="mut">${RES[g.result]} amb ${g.color === 'white' ? 'blanques' : 'negres'} · ${esc(nom(g.opening))} · ${date(g.endTime)}</p></div>
+  <div class="row">${g.url ? `<a class="btn alt" target="_blank" rel="noopener" href="${esc(g.url)}">Obre-la a Chess.com</a>` : ''}${S.at < h.length || !new Chess(fen).isGameOver() ? `<button class="alt" data-x="desde:${esc(fen)}|${g.color}">Juga des d’aquí</button>` : ''}</div>
   </div></div>`;
+  // En canviar de jugada, el text torna a començar per dalt sense que el tauler es mogui.
+  const lloc = `${g.id}:${S.at}`, fix = $('.fix'); if (vista !== lloc) { const y = fix.parentElement!.getBoundingClientRect().top + scrollY - $('#top').offsetHeight; if (vista.startsWith(`${g.id}:`) && scrollY > y) scrollTo(0, Math.max(0, y)); vista = lloc; }
   board($('#b'), fen, { side: g.color, last: h[S.at - 1]?.lan, arrows: m ? [[m.played, 'red'], [m.best, 'green']] : show ? [[h[S.at].lan, gd ? 'green' : 'blue']] : [] }); if (m) wire(m, g.color); else if (show) loadComment(g, h, S.at);
   const gf = document.querySelector<HTMLElement>('#graf'); if (gf) gf.onclick = e => { const r = gf.getBoundingClientRect(), n = a!.win.length - 1; let p = Math.round(((e.clientX - r.left) / r.width) * n); const near = [...key, ...rv].map(z => z.ply).sort((u, v) => Math.abs(u + 1 - p) - Math.abs(v + 1 - p))[0]; if (near !== undefined && (Math.abs(near + 1 - p) / n) * r.width < 14) p = near; S.at = p; render(); };
   if (a) { goodChips(g, h); findGood(g, h); }
